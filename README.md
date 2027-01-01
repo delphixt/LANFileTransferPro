@@ -33,7 +33,7 @@
 | `src/uShareSession.pas` / `uShareClient.pas` | 共享会话服务端与客户端（AUTH/LIST/RETR/STOR/MKDIR/DELE/REN） |
 | `src/uBrowseForm.pas/.dfm` | 远端共享浏览窗体（右键菜单、三态复选、自适应布局） |
 | `src/uWebBridge.pas` | 内嵌网页端 HTTP 桥 |
-| `src/uFrame*.pas/.dfm` | 设置页各分支对应的 Frame 容器（7 个） |
+| `src/uFrame*.pas/.dfm` | 设置页各分支对应的 Frame 页面（7 个，控件全部在设计期 DFM 创建，加载/保存/交互逻辑在各自 Frame 内） |
 | `src/uLog.pas` / `uAddTask.pas` / `uMachineInfo.pas` / `uTaskbarProgress.pas` | 日志、后台扫描、本机信息、任务栏进度 |
 | `src/compat/uD7Compat.pas` / `uD7IO.pas` / `uD7Json.pas` | Delphi 7 兼容层（Indy 10 适配、JSON、IO 包装） |
 | `Help/帮助文档.html` | 全中文帮助文档 |
@@ -68,5 +68,5 @@
 
 ## 版本要点
 
-- **V0.9**：修复接收端正常接收文件时闪退（兼容哈希表清空/扩容/重插缺陷、接收树空路径递归）；共享会话支持多目录、重命名（`REN`，权限位 `SHARE_PERM_RENAME=32`）与递归删除非空目录；远端共享页增加右键菜单、根节点三态复选框与自适应布局；设置页改为树状分支 + Frame；Toast 改用 StControls `TStToast`，`TInlineEdit` 右键加入常用目录；安全加固（认证失败节流、常量时间摘要比较、路径规范化与 reparse point 防护）。
+- **V0.9**：修复接收端正常接收文件时闪退（兼容哈希表清空/扩容/重插缺陷、接收树空路径递归）；共享会话支持多目录、重命名（`REN`，权限位 `SHARE_PERM_RENAME=32`）与递归删除非空目录；远端共享页增加右键菜单、根节点三态复选框与自适应布局；设置页改为树状分支 + Frame；Toast 改用 StControls `TStToast`，`TInlineEdit` 右键加入常用目录；安全加固（认证失败节流、常量时间摘要比较、路径规范化与 reparse point 防护）。 远端共享接收/上传增加总进度与百分比、停止按钮、共享下载速度曲线（独立统计通道）及共享端关闭/断连提示；修复勾选目录下部分文件后折叠目录变成全选的问题；报表进度条百分比统一置于右侧；`TStToast` 与全部界面控件均在设计期 DFM 创建，代码不再创建界面组件。
 - **V0.8.x**：原生页签、页签提醒、加密双向一致性校验、非协议流量静默过滤、发送进度分母稳定、配置类拒绝终止整批等（详见 `Help/帮助文档.html`）。

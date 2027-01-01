@@ -8,7 +8,7 @@ interface
 
 uses
   Windows, SysUtils, Classes, Controls, Forms, StdCtrls, ComCtrls,
-  Dialogs, FileCtrl, SyncObjs, Graphics, ImgList, Menus,
+  Dialogs, FileCtrl, SyncObjs, Graphics, ImgList, Menus, W11Range, IdException,
   uD7Compat, uModels, uShareSession, uShareClient;
 
 type
@@ -21,6 +21,12 @@ type
   end;
 
   TBrowseWork = (bwConnectRoot, bwListDir, bwDownload, bwUpload, bwMkdir, bwDelete, bwRename);
+
+  TDownloadFile = record
+    Rel: string;
+    Size: Int64;
+  end;
+  TDownloadFileArray = array of TDownloadFile;
 
   TfrmBrowse = class;
 
@@ -41,11 +47,22 @@ type
     FErr: string;
     FCurFile: string;
     FDone, FTotal: Int64;
+    FGrandDone, FGrandTotal, FBaseDone: Int64;
+    FFiles: TDownloadFileArray;
+    FFileCount, FCurIndex: Integer;
+    FLastSyncTick, FSpeedTick: DWORD;
+    FSpeedBytes: Int64;
+    FSpeedBps: Double;
+    FCancelRequested: Boolean;
+    FCancelled: Boolean;
+    FConnLost: Boolean;
     FPerms: Integer;
     procedure SyncFinish;
     procedure SyncProgress;
+    procedure AddFile(const ARel: string; ASize: Int64);
     procedure CollectFiles(AClient: TShareClient; const ARel: string;
-      AItems: TStringList; ADepth: Integer);
+      ADepth: Integer; var ATotal: Int64);
+    procedure CheckStop;
   protected
     procedure Execute; override;
   public
@@ -56,6 +73,8 @@ type
     destructor Destroy; override;
     procedure ReportProgress(const ARelPath: string; ADone, ATotal: Int64);
     procedure DetachForm;
+    procedure RequestStop;
+    function StopRequested: Boolean;
   end;
 
   TfrmBrowse = class(TForm)
@@ -70,15 +89,34 @@ type
     edtSaveDir: TEdit;
     btnPickSave: TButton;
     tvFiles: TTreeView;
-    pbProgress: TProgressBar;
+    pbProgress: TW11ProgressBar;
+    lblProgressPct: TLabel;
     lblStatus: TLabel;
     btnRefresh: TButton;
     btnUpload: TButton;
     btnMkdir: TButton;
     btnRename: TButton;
     btnDelete: TButton;
+    btnStop: TButton;
     btnDownload: TButton;
     btnDisconnect: TButton;
+    ilChecks: TImageList;
+    pmBrowse: TPopupMenu;
+    miReceive: TMenuItem;
+    miDownloadChecked: TMenuItem;
+    miUpload: TMenuItem;
+    miMkdir: TMenuItem;
+    miRename: TMenuItem;
+    miDelete: TMenuItem;
+    miSep1: TMenuItem;
+    miRefresh: TMenuItem;
+    miSelectAll: TMenuItem;
+    miUnselectAll: TMenuItem;
+    miExpandAll: TMenuItem;
+    miCollapseAll: TMenuItem;
+    miSep2: TMenuItem;
+    miDisconnect: TMenuItem;
+    dlgUpload: TOpenDialog;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure btnConnectClick(Sender: TObject);
@@ -90,6 +128,7 @@ type
     procedure btnMkdirClick(Sender: TObject);
     procedure btnRenameClick(Sender: TObject);
     procedure btnDeleteClick(Sender: TObject);
+    procedure btnStopClick(Sender: TObject);
     procedure tvFilesDblClick(Sender: TObject);
     procedure tvFilesDeletion(Sender: TObject; Node: TTreeNode);
     procedure tvFilesClick(Sender: TObject);
@@ -97,39 +136,6 @@ type
       Shift: TShiftState; X, Y: Integer);
     procedure tvFilesExpanding(Sender: TObject; Node: TTreeNode;
       var AllowExpansion: Boolean);
-  private
-    FBusy: Boolean;
-    FConnected: Boolean;
-    FPerms: Integer;
-    FPendingNote: string;
-    FCheckImages: TImageList;
-    FThread: TBrowseThread;
-    FPopup: TPopupMenu;
-    FMIReceive: TMenuItem;
-    FMIDownloadChecked: TMenuItem;
-    FMIUpload: TMenuItem;
-    FMIMkdir: TMenuItem;
-    FMIRename: TMenuItem;
-    FMIDelete: TMenuItem;
-    FMIRefresh: TMenuItem;
-    FMISelectAll: TMenuItem;
-    FMIUnselectAll: TMenuItem;
-    FMIExpandAll: TMenuItem;
-    FMICollapseAll: TMenuItem;
-    FMIDisconnect: TMenuItem;
-    procedure SetBusy(AValue: Boolean);
-    procedure ApplyPermButtons;
-    procedure FillHostCombo;
-    procedure SaveHost(const AHost: string);
-    procedure StartRootList;
-    procedure LoadDirNode(ANode: TTreeNode);
-    function CurrentDirNode: TTreeNode;
-    procedure OnWorkFinish(AWork: TBrowseWork; const ARootName, APath: string;
-      const AEntries: TShareEntryArray; const AErr: string; APerms: Integer);
-    procedure OnWorkProgress(const AFile: string; ADone, ATotal: Int64);
-    procedure ApplyEntries(AParent: TTreeNode; const AEntries: TShareEntryArray);
-    procedure CollectChecked(ANode: TTreeNode; AItems: TStringList);
-    procedure BuildPopupMenu;
     procedure PopupMenuPopup(Sender: TObject);
     procedure miRenameClick(Sender: TObject);
     procedure miDeleteClick(Sender: TObject);
@@ -143,6 +149,28 @@ type
     procedure miExpandAllClick(Sender: TObject);
     procedure miCollapseAllClick(Sender: TObject);
     procedure miDisconnectClick(Sender: TObject);
+  private
+    FBusy: Boolean;
+    FConnected: Boolean;
+    FPerms: Integer;
+    FPendingNote: string;
+    FThread: TBrowseThread;
+    FActiveWork: TBrowseWork;
+    FCanStop: Boolean;
+    procedure SetBusy(AValue: Boolean);
+    procedure ApplyPermButtons;
+    procedure FillHostCombo;
+    procedure SaveHost(const AHost: string);
+    procedure StartRootList;
+    procedure LoadDirNode(ANode: TTreeNode);
+    function CurrentDirNode: TTreeNode;
+    procedure OnWorkFinish(AWork: TBrowseWork; const ARootName, APath: string;
+      const AEntries: TShareEntryArray; const AErr: string; APerms: Integer;
+      ACancelled, AConnLost: Boolean);
+    procedure OnWorkProgress(const AFile: string; ADone, ATotal, AGrandDone,
+      AGrandTotal: Int64; AFileIndex, AFileCount: Integer; ASpeedBps: Double);
+    procedure ApplyEntries(AParent: TTreeNode; const AEntries: TShareEntryArray);
+    procedure CollectChecked(ANode: TTreeNode; AItems: TStringList);
     procedure SetSubtreeState(ANode: TTreeNode; AState: Integer);
     procedure UpdateAncestors(ANode: TTreeNode);
     procedure StartDownload(AItems: TStringList; const ASaveDir: string);
@@ -185,22 +213,23 @@ begin
   try
     B.Width := 16;
     B.Height := 16;
-    // [0] 占位（StateIndex=0 时不显示）
-    B.Canvas.Brush.Color := clWhite;
-    B.Canvas.FillRect(Rect(0, 0, 16, 16));
-    AImages.Add(B, nil);
-    // [1] 未勾选：白底 + 深色方框，确保清晰可见
+    // 注意 VCL 映射：TTreeNode.StateIndex=1 对应 StateImages[0]，2→[1]，3→[2]。
+    // 因此三张图必须按 [0]未勾选 [1]已勾选 [2]部分勾选 的顺序放入。
+    // [0] 未勾选：白底 + 深色方框
     B.Canvas.Brush.Style := bsSolid;
     B.Canvas.Brush.Color := clWhite;
     B.Canvas.FillRect(Rect(0, 0, 16, 16));
     B.Canvas.Pen.Color := clWindowText;
-    B.Canvas.Brush.Style := bsSolid;
+    B.Canvas.Pen.Width := 1;
+    B.Canvas.Brush.Style := bsClear;
     B.Canvas.Rectangle(1, 1, 15, 15);
     AImages.Add(B, nil);
-    // [2] 已勾选：方框 + 蓝色对勾
+    // [1] 已勾选：方框 + 蓝色对勾
     B.Canvas.Brush.Color := clWhite;
     B.Canvas.FillRect(Rect(0, 0, 16, 16));
     B.Canvas.Pen.Color := clWindowText;
+    B.Canvas.Pen.Width := 1;
+    B.Canvas.Brush.Style := bsClear;
     B.Canvas.Rectangle(1, 1, 15, 15);
     B.Canvas.Pen.Color := clBlue;
     B.Canvas.Pen.Width := 2;
@@ -208,11 +237,12 @@ begin
     B.Canvas.LineTo(7, 11);
     B.Canvas.LineTo(12, 4);
     AImages.Add(B, nil);
-    // [3] 部分勾选：方框 + 横杠
-    B.Canvas.Pen.Width := 1;
+    // [2] 部分勾选：方框 + 横杠
     B.Canvas.Brush.Color := clWhite;
     B.Canvas.FillRect(Rect(0, 0, 16, 16));
     B.Canvas.Pen.Color := clWindowText;
+    B.Canvas.Pen.Width := 1;
+    B.Canvas.Brush.Style := bsClear;
     B.Canvas.Rectangle(1, 1, 15, 15);
     B.Canvas.Pen.Color := clBlue;
     B.Canvas.Pen.Width := 2;
@@ -231,6 +261,11 @@ var
 begin
   Th := TBrowseThread(AData);
   if Th <> nil then Th.ReportProgress(ARelPath, ADone, ATotal);
+end;
+
+function BrowseCancelCallback(AData: Pointer): Boolean;
+begin
+  Result := (AData <> nil) and TBrowseThread(AData).StopRequested;
 end;
 
 { ---------------- TBrowseThread ---------------- }
@@ -258,6 +293,19 @@ begin
   FCurFile := '';
   FDone := 0;
   FTotal := 0;
+  FGrandDone := 0;
+  FGrandTotal := 0;
+  FBaseDone := 0;
+  FFiles := nil;
+  FFileCount := 0;
+  FCurIndex := 0;
+  FLastSyncTick := 0;
+  FSpeedTick := 0;
+  FSpeedBytes := 0;
+  FSpeedBps := 0;
+  FCancelRequested := False;
+  FCancelled := False;
+  FConnLost := False;
   FPerms := 0;
   SetLength(FEntries, 0);
 end;
@@ -268,6 +316,31 @@ begin
   inherited;
 end;
 
+procedure TBrowseThread.RequestStop;
+begin
+  FCancelRequested := True;
+end;
+
+function TBrowseThread.StopRequested: Boolean;
+begin
+  Result := FCancelRequested;
+end;
+
+procedure TBrowseThread.CheckStop;
+begin
+  if FCancelRequested then
+    raise EShareCancelled.Create('用户已停止');
+end;
+
+procedure TBrowseThread.AddFile(const ARel: string; ASize: Int64);
+begin
+  if FFileCount >= Length(FFiles) then
+    SetLength(FFiles, FFileCount * 2 + 16);
+  FFiles[FFileCount].Rel := ARel;
+  FFiles[FFileCount].Size := ASize;
+  Inc(FFileCount);
+end;
+
 procedure TBrowseThread.DetachForm;
 begin
   FForm := nil;
@@ -275,40 +348,80 @@ end;
 
 procedure TBrowseThread.ReportProgress(const ARelPath: string;
   ADone, ATotal: Int64);
+var
+  NowTick: DWORD;
+  Dt: DWORD;
 begin
   FCurFile := ARelPath;
+  // 服务端给出的实际大小可能与此前预统计不同（如上传前大小未知），动态修正总进度分母
+  if ATotal <> FTotal then
+  begin
+    FGrandTotal := FGrandTotal - FTotal + ATotal;
+    FTotal := ATotal;
+  end;
   FDone := ADone;
-  FTotal := ATotal;
-  Synchronize(SyncProgress);
+  FGrandDone := FBaseDone + ADone;
+
+  NowTick := GetTickCount;
+  if FSpeedTick = 0 then
+  begin
+    FSpeedTick := NowTick;
+    FSpeedBytes := FGrandDone;
+  end
+  else
+  begin
+    Dt := NowTick - FSpeedTick;
+    if Dt >= 250 then
+    begin
+      FSpeedBps := (FGrandDone - FSpeedBytes) * 1000.0 / Dt;
+      FSpeedBytes := FGrandDone;
+      FSpeedTick := NowTick;
+      SetShareSpeedBps(FSpeedBps);
+    end;
+  end;
+
+  // 每块都 Synchronize 会拖慢大文件传输；按 60ms 节流，完成/首个进度必刷。
+  if (FDone >= FTotal) or (NowTick - FLastSyncTick >= 60) then
+  begin
+    FLastSyncTick := NowTick;
+    Synchronize(SyncProgress);
+  end;
 end;
 
 procedure TBrowseThread.SyncProgress;
 begin
   if FForm = nil then Exit;
-  FForm.OnWorkProgress(FCurFile, FDone, FTotal);
+  FForm.OnWorkProgress(FCurFile, FDone, FTotal, FGrandDone, FGrandTotal,
+    FCurIndex, FFileCount, FSpeedBps);
 end;
 
 procedure TBrowseThread.SyncFinish;
 begin
   if FForm = nil then Exit;
-  FForm.OnWorkFinish(FWork, FRootName, FPath, FEntries, FErr, FPerms);
+  FForm.OnWorkFinish(FWork, FRootName, FPath, FEntries, FErr, FPerms,
+    FCancelled, FConnLost);
 end;
 
-procedure TBrowseThread.CollectFiles(AClient: TShareClient;
-  const ARel: string; AItems: TStringList; ADepth: Integer);
+procedure TBrowseThread.CollectFiles(AClient: TShareClient; const ARel: string;
+  ADepth: Integer; var ATotal: Int64);
 var
   Trunc: Boolean;
   Arr: TShareEntryArray;
   I: Integer;
 begin
   if ADepth > 32 then Exit;
+  CheckStop;
   Arr := AClient.List(ARel, Trunc);
   for I := 0 to High(Arr) do
   begin
+    CheckStop;
     if Arr[I].IsDir then
-      CollectFiles(AClient, Arr[I].RelPath, AItems, ADepth + 1)
+      CollectFiles(AClient, Arr[I].RelPath, ADepth + 1, ATotal)
     else
-      AItems.Add(Arr[I].RelPath);
+    begin
+      AddFile(Arr[I].RelPath, Arr[I].Size);
+      Inc(ATotal, Arr[I].Size);
+    end;
   end;
 end;
 
@@ -316,15 +429,14 @@ procedure TBrowseThread.Execute;
 var
   Client: TShareClient;
   Trunc: Boolean;
-  I, J: Integer;
-  Rel, Flag: string;
-  Files: TStringList;
+  I, P: Integer;
+  Rel, Val, Flag, SizeText: string;
 begin
   Client := TShareClient.Create(FHost, FPort, FPassword);
-  Files := TStringList.Create;
   try
     try
       Client.Connect;
+      Client.SetCancelHandler(@BrowseCancelCallback, Self);
       FPerms := Client.Perms;
       FRootName := Client.RootName;
       case FWork of
@@ -332,35 +444,78 @@ begin
           FEntries := Client.List(FPath, Trunc);
         bwDownload:
           begin
-            if (FItems = nil) or (FItems.Count = 0) then Exit;
-            for I := 0 to FItems.Count - 1 do
+            if (FItems <> nil) and (FItems.Count > 0) then
             begin
-              if Terminated then Break;
-              Rel := FItems.Names[I];
-              Flag := FItems.ValueFromIndex[I];
-              Files.Clear;
-              if Flag = '1' then
-                CollectFiles(Client, Rel, Files, 0)
-              else
-                Files.Add(Rel);
-              for J := 0 to Files.Count - 1 do
+              SetLength(FFiles, 0);
+              FFileCount := 0;
+              FGrandTotal := 0;
+              for I := 0 to FItems.Count - 1 do
               begin
-                if Terminated then Break;
-                FCurFile := Files.Strings[J];
-                FDone := 0;
-                FTotal := 0;
-                Synchronize(SyncProgress);
-                Client.Download(Files.Strings[J], FSaveDir,
-                  BrowseProgressCallback, Self);
+                CheckStop;
+                Rel := FItems.Names[I];
+                Val := FItems.ValueFromIndex[I];
+                P := Pos('|', Val);
+                if P > 0 then
+                begin
+                  Flag := Copy(Val, 1, P - 1);
+                  SizeText := Copy(Val, P + 1, MaxInt);
+                end
+                else
+                begin
+                  Flag := Val;
+                  SizeText := '';
+                end;
+                if Flag = '1' then
+                  CollectFiles(Client, Rel, 0, FGrandTotal)
+                else
+                begin
+                  AddFile(Rel, StrToInt64Def(Trim(SizeText), 0));
+                  Inc(FGrandTotal, StrToInt64Def(Trim(SizeText), 0));
+                end;
               end;
+              FBaseDone := 0;
+              FSpeedTick := GetTickCount;
+              FSpeedBytes := 0;
+              FSpeedBps := 0;
+              FDone := 0;
+              FTotal := 0;
+              FGrandDone := 0;
+              FLastSyncTick := 0;
+              for I := 0 to FFileCount - 1 do
+              begin
+                CheckStop;
+                FCurIndex := I;
+                FCurFile := FFiles[I].Rel;
+                FDone := 0;
+                FTotal := FFiles[I].Size;
+                FGrandDone := FBaseDone;
+                FLastSyncTick := 0;
+                Synchronize(SyncProgress);
+                Client.Download(FFiles[I].Rel, FSaveDir, BrowseProgressCallback, Self);
+                Inc(FBaseDone, FTotal);
+                FGrandDone := FBaseDone;
+              end;
+              if FGrandTotal > 0 then FGrandDone := FGrandTotal;
+              Synchronize(SyncProgress);
             end;
           end;
         bwUpload:
           begin
+            FCurIndex := 0;
+            FFileCount := 1;
             FCurFile := FPath;
             FDone := 0;
             FTotal := 0;
+            FGrandTotal := 0;
+            FBaseDone := 0;
+            FGrandDone := 0;
+            FSpeedTick := GetTickCount;
+            FSpeedBytes := 0;
+            FSpeedBps := 0;
+            FLastSyncTick := 0;
+            Synchronize(SyncProgress);
             Client.Upload(FPath, FLocalFile, BrowseProgressCallback, Self);
+            Synchronize(SyncProgress);
           end;
         bwMkdir:
           Client.MkDir(FPath);
@@ -370,10 +525,28 @@ begin
           Client.Rename(FPath, FNewName);
       end;
     except
-      on E: Exception do FErr := E.Message;
+      on E: EShareCancelled do
+      begin
+        FCancelled := True;
+        FErr := '';
+      end;
+      on E: EIdException do
+      begin
+        FConnLost := True;
+        FErr := '共享方已关闭共享或连接已断开，请重新连接后再试。';
+      end;
+      on E: Exception do
+      begin
+        FErr := E.Message;
+        if (Pos('Connection', FErr) > 0) or (Pos('Socket', FErr) > 0) then
+        begin
+          FConnLost := True;
+          FErr := '共享方已关闭共享或连接已断开，请重新连接后再试。';
+        end;
+      end;
     end;
   finally
-    Files.Free;
+    SetShareSpeedBps(0);
     try Client.Quit; except end;
     Client.Free;
   end;
@@ -391,11 +564,15 @@ begin
   FPerms := 0;
   FPendingNote := '';
   FThread := nil;
-  FCheckImages := TImageList.Create(Self);
-  AddCheckImages(FCheckImages);
-  tvFiles.StateImages := FCheckImages;
-  BuildPopupMenu;
+  FCanStop := False;
+  FActiveWork := bwConnectRoot;
+  // 图像列表组件 ilChecks 已在设计期 DFM 创建，这里仅填充三态复选位图。
+  AddCheckImages(ilChecks);
+  tvFiles.StateImages := ilChecks;
+  pbProgress.Max := 1000;
   pbProgress.Position := 0;
+  lblProgressPct.Caption := '0.0%';
+  btnStop.Enabled := False;
   FillHostCombo;
   ApplyPermButtons;
   lblStatus.Caption := '请输入共享方地址与口令，点击「连接并浏览」查看目录。';
@@ -409,6 +586,7 @@ begin
   if FThread <> nil then
   begin
     FThread.DetachForm;
+    FThread.RequestStop;
     FThread.Terminate;
     FThread := nil; // 线程结束时会自释放
   end;
@@ -478,6 +656,7 @@ begin
   tvFiles.Enabled := not AValue;
   edtSaveDir.Enabled := not AValue;
   btnPickSave.Enabled := not AValue;
+  btnStop.Enabled := AValue and FCanStop;
   ApplyPermButtons;
 end;
 
@@ -498,6 +677,8 @@ begin
   Host := Trim(edtHost.Text);
   Pass := edtPass.Text;
   Port := StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT);
+  FActiveWork := bwConnectRoot;
+  FCanStop := False;
   SetBusy(True);
   lblStatus.Caption := '正在刷新目录...';
   FThread := TBrowseThread.Create(Self, bwConnectRoot, Host, Port, Pass, '', '');
@@ -528,6 +709,8 @@ begin
   FPendingNote := '';
   SaveHost(Host);
   tvFiles.Items.Clear;
+  FActiveWork := bwConnectRoot;
+  FCanStop := False;
   SetBusy(True);
   lblStatus.Caption := '正在连接并认证...';
   FThread := TBrowseThread.Create(Self, bwConnectRoot, Host, Port, Pass, '', '');
@@ -584,6 +767,8 @@ begin
   D := PNodeData(ANode.Data);
   if (D = nil) or (not D^.IsDir) or D^.Loaded then Exit;
   D^.Loaded := True;
+  FActiveWork := bwListDir;
+  FCanStop := False;
   SetBusy(True);
   lblStatus.Caption := '正在读取目录: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwListDir, Trim(edtHost.Text),
@@ -628,19 +813,36 @@ begin
   end;
 end;
 
-procedure TfrmBrowse.OnWorkProgress(const AFile: string;
-  ADone, ATotal: Int64);
+procedure TfrmBrowse.OnWorkProgress(const AFile: string; ADone, ATotal,
+  AGrandDone, AGrandTotal: Int64; AFileIndex, AFileCount: Integer;
+  ASpeedBps: Double);
 var
   Pct: Double;
+  Prefix: string;
 begin
-  if ATotal > 0 then
-  begin
-    Pct := ADone * 100.0 / ATotal;
-    if Pct > 100 then Pct := 100;
-    pbProgress.Position := Trunc(Pct);
-  end;
-  lblStatus.Caption := Format('传输中: %s (%s / %s)',
-    [AFile, FormatBytes(ADone), FormatBytes(ATotal)]);
+  if AGrandTotal > 0 then
+    Pct := AGrandDone * 100.0 / AGrandTotal
+  else if AFileCount > 0 then
+    Pct := AFileIndex * 100.0 / AFileCount
+  else
+    Pct := 0;
+  if Pct < 0 then Pct := 0;
+  if Pct > 100 then Pct := 100;
+  pbProgress.Position := Round(Pct * 10);
+  lblProgressPct.Caption := Format('%.1f%%', [Pct]);
+  if FActiveWork = bwUpload then
+    Prefix := '正在上传'
+  else
+    Prefix := '正在接收';
+  if AFileCount > 1 then
+    lblStatus.Caption := Format('%s (%d/%d): %s   %s / %s   速度 %s   总进度 %s / %s',
+      [Prefix, AFileIndex + 1, AFileCount, AFile, FormatBytes(ADone),
+       FormatBytes(ATotal), FormatSpeed(ASpeedBps), FormatBytes(AGrandDone),
+       FormatBytes(AGrandTotal)])
+  else
+    lblStatus.Caption := Format('%s: %s   %s / %s   速度 %s   总进度 %s / %s',
+      [Prefix, AFile, FormatBytes(ADone), FormatBytes(ATotal),
+       FormatSpeed(ASpeedBps), FormatBytes(AGrandDone), FormatBytes(AGrandTotal)]);
 end;
 
 procedure TfrmBrowse.ApplyEntries(AParent: TTreeNode;
@@ -684,7 +886,7 @@ end;
 
 procedure TfrmBrowse.OnWorkFinish(AWork: TBrowseWork;
   const ARootName, APath: string; const AEntries: TShareEntryArray;
-  const AErr: string; APerms: Integer);
+  const AErr: string; APerms: Integer; ACancelled, AConnLost: Boolean);
 var
   RootNode, Node: TTreeNode;
   D: PNodeData;
@@ -694,15 +896,26 @@ begin
   FThread := nil; // 线程已自释放（FreeOnTerminate），这里仅清引用
   if APerms > 0 then FPerms := APerms;
   SetBusy(False);
+  FCanStop := False;
+  btnStop.Enabled := False;
+  SetShareSpeedBps(0);
+  if ACancelled then
+  begin
+    lblStatus.Caption := '已停止接收：未完成的当前文件已清理，可重新勾选后再次接收。';
+    Exit;
+  end;
   if AErr <> '' then
   begin
-    if AWork = bwConnectRoot then
+    if AConnLost or (AWork = bwConnectRoot) then
     begin
       FConnected := False;
       FPerms := 0;
       ApplyPermButtons;
     end;
-    lblStatus.Caption := '错误: ' + AErr;
+    if AConnLost then
+      lblStatus.Caption := '连接中断：' + AErr
+    else
+      lblStatus.Caption := '错误: ' + AErr;
     MessageDlg(AErr, mtError, [mbOK], 0);
     Exit;
   end;
@@ -757,12 +970,15 @@ begin
       end;
     bwDownload:
       begin
-        pbProgress.Position := 100;
+        pbProgress.Position := 1000;
+        lblProgressPct.Caption := '100.0%';
         lblStatus.Caption := '所选文件接收完成。';
         MessageDlg('所选文件已接收完成。', mtInformation, [mbOK], 0);
       end;
     bwUpload:
       begin
+        pbProgress.Position := 1000;
+        lblProgressPct.Caption := '100.0%';
         FPendingNote := '上传完成: ' + ExtractFileName(APath);
         StartRootList;
         Exit;
@@ -809,9 +1025,9 @@ begin
       Exit;
     end;
     if D^.IsDir then
-      AItems.Add(D^.RelPath + '=1')
+      AItems.Add(D^.RelPath + '=1|0')
     else
-      AItems.Add(D^.RelPath + '=0');
+      AItems.Add(D^.RelPath + '=0|' + IntToStr(D^.Size));
     Exit;
   end;
   Child := ANode.GetFirstChild;
@@ -852,23 +1068,21 @@ end;
 
 procedure TfrmBrowse.btnUploadClick(Sender: TObject);
 var
-  Dlg: TOpenDialog;
   DirNode: TTreeNode;
   D: PNodeData;
   LocalFile, Rel: string;
 begin
   if FBusy then Exit;
   if not FConnected then Exit;
+  if (FPerms and SHARE_PERM_UPLOAD) = 0 then
+  begin
+    MessageDlg('共享方未授予上传权限。', mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  // 上传文件对话框 dlgUpload 已在设计期 DFM 创建
+  if not dlgUpload.Execute then Exit;
+  LocalFile := dlgUpload.FileName;
   try
-    Dlg := TOpenDialog.Create(Self);
-    try
-      Dlg.Title := '选择要上传到共享目录的文件';
-      Dlg.Options := [ofFileMustExist, ofHideReadOnly, ofEnableSizing];
-      if not Dlg.Execute then Exit;
-      LocalFile := Dlg.FileName;
-    finally
-      Dlg.Free;
-    end;
     DirNode := CurrentDirNode;
     if (DirNode <> nil) and (DirNode.Data <> nil) then
       D := PNodeData(DirNode.Data)
@@ -878,8 +1092,11 @@ begin
       Rel := D^.RelPath + '/' + ExtractFileName(LocalFile)
     else
       Rel := ExtractFileName(LocalFile);
+    FActiveWork := bwUpload;
+    FCanStop := True;
     SetBusy(True);
     pbProgress.Position := 0;
+    lblProgressPct.Caption := '0.0%';
     lblStatus.Caption := '正在上传: ' + ExtractFileName(LocalFile);
     FThread := TBrowseThread.Create(Self, bwUpload, Trim(edtHost.Text),
       StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
@@ -888,10 +1105,19 @@ begin
   except
     on E: Exception do
     begin
+      FCanStop := False;
       SetBusy(False);
       MessageDlg('上传失败: ' + E.Message, mtError, [mbOK], 0);
     end;
   end;
+end;
+
+procedure TfrmBrowse.btnStopClick(Sender: TObject);
+begin
+  if (not FBusy) or (FThread = nil) then Exit;
+  FThread.RequestStop;
+  btnStop.Enabled := False;
+  lblStatus.Caption := '正在停止接收，请稍候（当前分块完成后结束并清理未完成文件）...';
 end;
 
 procedure TfrmBrowse.btnMkdirClick(Sender: TObject);
@@ -924,8 +1150,11 @@ begin
     Rel := D^.RelPath + '/' + Name
   else
     Rel := Name;
+  FActiveWork := bwMkdir;
+  FCanStop := False;
   SetBusy(True);
   pbProgress.Position := 0;
+  lblProgressPct.Caption := '0.0%';
   lblStatus.Caption := '正在新建文件夹: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwMkdir, Trim(edtHost.Text),
     StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
@@ -1069,43 +1298,13 @@ end;
 
 { ---------------- 右键菜单 ---------------- }
 
-function AddPopupItem(APopup: TPopupMenu; const ACaption: string;
-  AEvent: TNotifyEvent): TMenuItem;
-begin
-  Result := TMenuItem.Create(APopup);
-  Result.Caption := ACaption;
-  Result.OnClick := AEvent;
-  APopup.Items.Add(Result);
-end;
-
-procedure TfrmBrowse.BuildPopupMenu;
-begin
-  FPopup := TPopupMenu.Create(Self);
-  FPopup.OnPopup := PopupMenuPopup;
-  FMIReceive := AddPopupItem(FPopup, '接收此文件/文件夹', miReceiveClick);
-  FMIDownloadChecked := AddPopupItem(FPopup, '接收所选（已勾选）', miDownloadCheckedClick);
-  FMIUpload := AddPopupItem(FPopup, '上传文件到此处...', miUploadClick);
-  FMIMkdir := AddPopupItem(FPopup, '新建文件夹...', miMkdirClick);
-  FMIRename := AddPopupItem(FPopup, '重命名...', miRenameClick);
-  FMIDelete := AddPopupItem(FPopup, '删除', miDeleteClick);
-  AddPopupItem(FPopup, '-', nil);
-  FMIRefresh := AddPopupItem(FPopup, '刷新', miRefreshClick);
-  FMISelectAll := AddPopupItem(FPopup, '全选', miSelectAllClick);
-  FMIUnselectAll := AddPopupItem(FPopup, '全不选', miUnselectAllClick);
-  FMIExpandAll := AddPopupItem(FPopup, '展开全部', miExpandAllClick);
-  FMICollapseAll := AddPopupItem(FPopup, '折叠全部', miCollapseAllClick);
-  AddPopupItem(FPopup, '-', nil);
-  FMIDisconnect := AddPopupItem(FPopup, '断开连接', miDisconnectClick);
-  tvFiles.PopupMenu := FPopup;
-end;
-
 procedure TfrmBrowse.PopupMenuPopup(Sender: TObject);
 var
   Node: TTreeNode;
   D: PNodeData;
   CanDownload, HasTarget: Boolean;
 begin
-  if FPopup = nil then Exit;
+  if pmBrowse = nil then Exit;
   Node := tvFiles.Selected;
   D := nil;
   if Node <> nil then D := PNodeData(Node.Data);
@@ -1113,26 +1312,26 @@ begin
   HasTarget := (not FBusy) and FConnected and CanDownload and
     (D <> nil) and (D^.RelPath <> '');
 
-  FMIReceive.Visible := True;
-  FMIReceive.Enabled := HasTarget;
+  miReceive.Visible := True;
+  miReceive.Enabled := HasTarget;
   if (D <> nil) and D^.IsDir then
-    FMIReceive.Caption := '接收此文件夹'
+    miReceive.Caption := '接收此文件夹'
   else
-    FMIReceive.Caption := '接收此文件';
+    miReceive.Caption := '接收此文件';
 
-  FMIDownloadChecked.Enabled := (not FBusy) and FConnected and CanDownload;
-  FMIUpload.Enabled := (not FBusy) and FConnected and
+  miDownloadChecked.Enabled := (not FBusy) and FConnected and CanDownload;
+  miUpload.Enabled := (not FBusy) and FConnected and
     ((FPerms and SHARE_PERM_UPLOAD) <> 0);
-  FMIMkdir.Enabled := (not FBusy) and FConnected and
+  miMkdir.Enabled := (not FBusy) and FConnected and
     ((FPerms and SHARE_PERM_MKDIR) <> 0);
-  FMIRename.Enabled := HasTarget and ((FPerms and SHARE_PERM_RENAME) <> 0);
-  FMIDelete.Enabled := HasTarget and ((FPerms and SHARE_PERM_DELETE) <> 0);
-  FMIRefresh.Enabled := (not FBusy) and FConnected;
-  FMISelectAll.Enabled := (not FBusy) and FConnected and (tvFiles.Items.Count > 0);
-  FMIUnselectAll.Enabled := (not FBusy) and FConnected and (tvFiles.Items.Count > 0);
-  FMIExpandAll.Enabled := (not FBusy) and FConnected and (tvFiles.Items.Count > 0);
-  FMICollapseAll.Enabled := (not FBusy) and FConnected and (tvFiles.Items.Count > 0);
-  FMIDisconnect.Enabled := (not FBusy) and FConnected;
+  miRename.Enabled := HasTarget and ((FPerms and SHARE_PERM_RENAME) <> 0);
+  miDelete.Enabled := HasTarget and ((FPerms and SHARE_PERM_DELETE) <> 0);
+  miRefresh.Enabled := (not FBusy) and FConnected;
+  miSelectAll.Enabled := (not FBusy) and FConnected and (tvFiles.Items.Count > 0);
+  miUnselectAll.Enabled := (not FBusy) and FConnected and (tvFiles.Items.Count > 0);
+  miExpandAll.Enabled := (not FBusy) and FConnected and (tvFiles.Items.Count > 0);
+  miCollapseAll.Enabled := (not FBusy) and FConnected and (tvFiles.Items.Count > 0);
+  miDisconnect.Enabled := (not FBusy) and FConnected;
 end;
 
 procedure TfrmBrowse.miReceiveClick(Sender: TObject);
@@ -1233,8 +1432,11 @@ end;
 
 procedure TfrmBrowse.StartDownload(AItems: TStringList; const ASaveDir: string);
 begin
+  FActiveWork := bwDownload;
+  FCanStop := True;
   SetBusy(True);
   pbProgress.Position := 0;
+  lblProgressPct.Caption := '0.0%';
   lblStatus.Caption := Format('准备接收 %d 项...', [AItems.Count]);
   FThread := TBrowseThread.Create(Self, bwDownload, Trim(edtHost.Text),
     StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
@@ -1345,8 +1547,11 @@ begin
       mtWarning, [mbOK], 0);
     Exit;
   end;
+  FActiveWork := bwRename;
+  FCanStop := False;
   SetBusy(True);
   pbProgress.Position := 0;
+  lblProgressPct.Caption := '0.0%';
   lblStatus.Caption := '正在重命名: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwRename, Trim(edtHost.Text),
     StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
@@ -1384,8 +1589,11 @@ begin
     Msg := Format('确定要删除远端文件 [%s] 吗？', [Rel]);
   if MessageDlg(Msg + #13#10 + '此操作不可撤销。', mtConfirmation,
      [mbYes, mbNo], 0) <> mrYes then Exit;
+  FActiveWork := bwDelete;
+  FCanStop := False;
   SetBusy(True);
   pbProgress.Position := 0;
+  lblProgressPct.Caption := '0.0%';
   lblStatus.Caption := '正在删除: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwDelete, Trim(edtHost.Text),
     StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
@@ -1405,6 +1613,8 @@ begin
   FPerms := 0;
   tvFiles.Items.Clear;
   pbProgress.Position := 0;
+  lblProgressPct.Caption := '0.0%';
+  SetShareSpeedBps(0);
   ApplyPermButtons;
   lblStatus.Caption := '已断开与共享方的浏览会话。';
 end;

@@ -61,7 +61,6 @@ type
     lblSendHint: TLabel;
     chkEnableRecv: TW11CheckBox;
     lblSaveDir: TLabel;
-    edtSaveDir: TW11TextBox;
     btnChooseDir: TW11Button;
     btnBrowseShare: TW11Button;
     lvRecv: TListView;
@@ -69,37 +68,12 @@ type
     pnlRecvTree: TPanel;
     lblRecvTree: TLabel;
     chkEnableWeb: TW11CheckBox;
-    chkTaskbarProgress: TW11CheckBox;
-    grpDonePrompt: TGroupBox;
-    rbPromptToast: TW11RadioButton;
-    rbPromptDialog: TW11RadioButton;
     lblWebInfo: TLabel;
     pnlRecvTop: TPanel;
     pnlLogTop: TPanel;
     lvLog: TListView;
     btnOpenLogDir2: TW11Button;
     lblLogHint: TLabel;
-    grpNet: TGroupBox;
-    lblTcpPort: TLabel;
-    edtTcpPort: TW11TextBox;
-    lblWebPort: TLabel;
-    edtWebPort: TW11TextBox;
-    grpTransfer: TGroupBox;
-    lblChunkSize: TLabel;
-    edtChunkSize: TW11TextBox;
-    lblRetryCount: TLabel;
-    edtRetryCount: TW11TextBox;
-    grpSecurity: TGroupBox;
-    chkCryptoDefault: TW11CheckBox;
-    lblPasswordDefault: TLabel;
-    edtPasswordDefault: TEdit;
-    grpAbout: TGroupBox;
-    lblAboutName: TLabel;
-    lblAboutLine1: TLabel;
-    lblAboutLine2: TLabel;
-    lblAboutAuthor: TLabel;
-    lblAboutSource: TLabel;
-    btnHelpDoc2: TW11Button;
     btnSaveSettings: TW11Button;
     pmSend: TPopupMenu;
     miSendOpen: TMenuItem;
@@ -120,9 +94,6 @@ type
     pmLog: TPopupMenu;
     miLogCopyRow: TMenuItem;
     miLogCopyAll: TMenuItem;
-    pmInfoCopy: TPopupMenu;
-    miCopyInfoItem: TMenuItem;
-    miCopyInfoAll: TMenuItem;
     tsChart: TTabSheet;
     pnlChartTop: TPanel;
     btnShowChart: TW11Button;
@@ -130,59 +101,23 @@ type
     pbChart: TPaintBox;
     imgChart: TImage;                         // 设计期 DFM 控件：整幅位图直接显示
     tmrChart: TTimer;
-    grpBandwidth: TGroupBox;
-    chkLimitSend: TW11CheckBox;
-    lblSendLimit: TLabel;
-    edtSendLimit: TW11TextBox;
-    chkLimitRecv: TW11CheckBox;
-    lblRecvLimit: TLabel;
-    edtRecvLimit: TW11TextBox;
-    lblBandwidthHint: TLabel;
-    lblChunkHint: TLabel;
     btnExitApp: TW11Button;
     tmrRefresh: TTimer;
     tcpReceiver: TIdTCPServer;
     tcpShare: TIdTCPServer;
     httpWeb: TIdHTTPServer;
     dlgOpenFiles: TOpenDialog;
-    dlgOpenFolder: TOpenDialog;
     dlgSaveCsv: TSaveDialog;
-    grpInfo: TGroupBox;
-    lblHostNameCap: TLabel;
-    edtHostName: TW11TextBox;
-    lblIPCap: TLabel;
-    cbxIP: TW11ComboBox;
-    lblMACCap: TLabel;
-    cbxMAC: TW11ComboBox;
-    lblMaskCap: TLabel;
-    cbxMask: TW11ComboBox;
-    lblGatewayCap: TLabel;
-    cbxGateway: TW11ComboBox;
-    lblOSCap: TLabel;
-    edtOS: TW11TextBox;
-    lblCPUCap: TLabel;
-    cbxCPU: TW11ComboBox;
-    lblMemCap: TLabel;
-    edtMem: TW11TextBox;
-    lblUserCap: TLabel;
-    edtUser: TW11TextBox;
-    lblListenCap: TLabel;
-    edtListen: TW11TextBox;
-    lblWebUrlCap: TLabel;
-    edtWebUrl: TInlineEdit;
-    pmInfoUrl: TPopupMenu;
-    miInfoCopyUrl: TMenuItem;
-    miInfoOpenUrl: TMenuItem;
-    miInfoDirs: TMenuItem;
-    miInfoDirDesktop: TMenuItem;
-    miInfoDirDocs: TMenuItem;
-    miInfoDirDownloads: TMenuItem;
-    miInfoDirApp: TMenuItem;
-    miInfoDirSave: TMenuItem;
-    miInfoDirLog: TMenuItem;
-    miInfoDirShare: TMenuItem;
-    btnCopyAllInfo: TW11Button;
-    btnSetShowPwd: TW11Button;
+    pmSaveDir: TPopupMenu;
+    miSaveDirBrowse: TMenuItem;
+    miSaveDirSep: TMenuItem;
+    miSaveDirDesktop: TMenuItem;
+    miSaveDirDocs: TMenuItem;
+    miSaveDirDownloads: TMenuItem;
+    miSaveDirApp: TMenuItem;
+    miSaveDirSave: TMenuItem;
+    miSaveDirLog: TMenuItem;
+    miSaveDirShare: TMenuItem;
     pgbSend: TW11ProgressBar;
     lblSendPct: TLabel;
     pgbRecv: TW11ProgressBar;
@@ -196,29 +131,15 @@ type
     pnlSettingsHost: TPanel;
     pnlSettingsBottom: TPanel;
     pnlSettingsPage: TPanel;
-    pgcSettings: TPageControl;
-    tsSettingsGeneral: TTabSheet;
-    tsSettingsShare: TTabSheet;
-    grpShareSession: TGroupBox;
-    chkShareEnabled: TW11CheckBox;
-    lblSharePort: TLabel;
-    edtSharePort: TW11TextBox;
-    lblShareRoot: TLabel;
-    lstShareRoots: TListBox;
-    btnAddShareRoot: TW11Button;
-    btnRemoveShareRoot: TW11Button;
-    lblSharePass: TLabel;
-    edtSharePass: TEdit;
-    grpSharePerms: TGroupBox;
-    chkSharePermDownload: TW11CheckBox;
-    chkSharePermUpload: TW11CheckBox;
-    chkSharePermOverwrite: TW11CheckBox;
-    chkSharePermMkdir: TW11CheckBox;
-    chkSharePermRename: TW11CheckBox;
-    chkSharePermDelete: TW11CheckBox;
-    lblShareHint: TLabel;
-    lblShareStatus: TLabel;
-    btnSaveShareSettings: TW11Button;
+    inlndtSaveDir: TInlineEdit;
+    StToast: TStToast;
+    FFrameNet: TFrameNet;
+    FFrameBandwidth: TFrameBandwidth;
+    FFrameSecurity: TFrameSecurity;
+    FFrameShare: TFrameShare;
+    FFrameUi: TFrameUi;
+    FFrameInfo: TFrameInfo;
+    FFrameAbout: TFrameAbout;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FormShow(Sender: TObject);
@@ -244,10 +165,7 @@ type
     procedure ApplyShareServer;
     procedure miShareSettingsClick(Sender: TObject);
     procedure miBrowseShareClick(Sender: TObject);
-    procedure btnAddShareRootClick(Sender: TObject);
-    procedure btnRemoveShareRootClick(Sender: TObject);
     procedure tvSettingsChange(Sender: TObject);
-    procedure chkSharePermUploadClick(Sender: TObject);
     procedure httpWebCommandGet(AContext: TIdContext;
       ARequestInfo: TIdHTTPRequestInfo; AResponseInfo: TIdHTTPResponseInfo);
     procedure tmrRefreshTimer(Sender: TObject);
@@ -255,7 +173,6 @@ type
     procedure tvSendExpanded(Sender: TObject; Node: TTreeNode);
     procedure tvSendCollapsed(Sender: TObject; Node: TTreeNode);
     procedure tvSendDblClick(Sender: TObject);
-    procedure chkCryptoDefaultClick(Sender: TObject);
     procedure lvRecvSelectItem(Sender: TObject; Item: TListItem;
       Selected: Boolean);
     procedure tvRecvDblClick(Sender: TObject);
@@ -277,21 +194,9 @@ type
     procedure pgcMainChange(Sender: TObject);
     procedure tmrChartTimer(Sender: TObject);
     procedure pbChartPaint(Sender: TObject);
-    procedure chkLimitClick(Sender: TObject);
-    procedure btnSetShowPwdClick(Sender: TObject);
-    procedure edtInfoClick(Sender: TObject);
-    procedure edtInfoMouseDown(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
-    procedure cbxInfoKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure lblIPCapDblClick(Sender: TObject);
-    procedure miCopyInfoItemClick(Sender: TObject);
-    procedure miCopyInfoAllClick(Sender: TObject);
-    procedure btnCopyAllInfoClick(Sender: TObject);
     { --- V0.9：InlineEdit 右键菜单（含常用目录） --- }
-    procedure edtWebUrlLabelContext(Sender: TObject; X, Y: Integer);
-    procedure miInfoCopyUrlClick(Sender: TObject);
-    procedure miInfoOpenUrlClick(Sender: TObject);
-    procedure miInfoCommonDirClick(Sender: TObject);
+    procedure inlndtSaveDirLabelContext(Sender: TObject; X, Y: Integer);
+    procedure miSaveDirCommonClick(Sender: TObject);
   private
     FSendCountCache: Integer;
     FWasRunning: Boolean;
@@ -307,18 +212,10 @@ type
     FLocalIPs: string;
     FBrowseForm: TfrmBrowse;              // 嵌入「远端共享」页签的浏览窗体
     { --- V0.9：设置页（左侧树状分支 + 右侧 Frame 框架） --- }
-    FFrameNet: TFrameNet;
-    FFrameBandwidth: TFrameBandwidth;
-    FFrameSecurity: TFrameSecurity;
-    FFrameShare: TFrameShare;
-    FFrameUi: TFrameUi;
-    FFrameInfo: TFrameInfo;
-    FFrameAbout: TFrameAbout;
     FSettingsFrames: array[0..6] of TFrame;
     FSettingsTreeReady: Boolean;
     FCurrentSettingsFrame: Integer;
     FNodeShareSettings: TTreeNode;
-    FStToast: TStToast;                      // StControls 最新 TStToast 组件（替代自研 uToast）
     { --- 发送树（需求(3)：按文件夹分支显示，可折叠展开） --- }
     FItemNodes: TTreeNodeList;              // 队列下标 -> 叶子节点
     FItemPct: TIntList;                  // 上次渲染的整数百分比
@@ -371,12 +268,10 @@ type
     FChartOn: Boolean;
     FChartSend: array[0..119] of Double;      // 采样：发送速度 B/s
     FChartRecv: array[0..119] of Double;      // 采样：接收速度 B/s
+    FChartShare: array[0..119] of Double;     // 采样：远端共享下载速度 B/s（独立通道，不与普通接收混用）
     FChartCount: Integer;
     FChartBmp: TBitmap;                       // 曲线离屏缓冲：整幅绘制后一次贴图，消除文字闪烁
     procedure RefreshMachineInfo;
-    procedure SetInfoPairHint(ALbl: TLabel; ACtl: TControl;
-      const ATitle, ADesc, AValue: string);
-    procedure UpdateInfoHints;
     procedure WMDropFiles(var Msg: TWMDropFiles); message WM_DROPFILES;
     procedure InitTreeStructs;
     procedure FreeTreeStructs;
@@ -420,7 +315,6 @@ type
     procedure MarkTabAlert(APage: TTabSheet; const AMark: string = '');
     procedure ShowToast(const AMsg: string; AKind: TStToastKind = tkInfo);
     procedure DoDonePrompt(const AMsg: string; AKind: TStToastKind);
-    function CommonDirPath(ATag: Integer): string;
     procedure CleanupEmptyPartDirs;
     procedure UpdateTaskbarProgress(AState, APct: Integer);
     procedure LoadToControls;
@@ -428,11 +322,8 @@ type
     function AddSettingLeaf(AParent: TTreeNode; const ACaption: string;
       AIndex: Integer): TTreeNode;
     procedure SelectSettingsFrame(AIndex: Integer);
-    procedure FillShareRootsList;
     function ShareRootListText: string;
     procedure FillHostCombo;
-    procedure ApplyBandwidthEnabled;
-    procedure ApplyCryptoEnabled;
     procedure SaveFromControls;
     procedure EmbedBrowseForm;
     function ConfirmRunningGuard: Boolean;
@@ -472,10 +363,6 @@ const
   SF_ABOUT     = 6;
   SETTINGS_FRAME_KEYS: array[0..6] of string =
     ('net', 'bandwidth', 'security', 'ui', 'share', 'info', 'about');
-
-function SHGetFolderPathCompat(hwnd: HWND; csidl: Integer; hToken: THandle;
-  dwFlags: DWORD; pszPath: PChar): HRESULT; stdcall;
-  external 'shell32.dll' name 'SHGetFolderPathA';
 
 function MeasureTextWidth(F: TFont; const S: string): Integer;
 var Bmp: TBitmap;
@@ -532,23 +419,17 @@ end;
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
   Application.Title := APP_NAME + ' ' + APP_VERSION;
-  // V0.9：统一使用 StControls 最新 TStToast 组件（替代自研 TToastForm/uToast）
-  FStToast := TStToast.Create(Self);
-  FStToast.Position := tpBottomRight;
-  FStToast.ShowIcon := True;
-  FStToast.ShowCloseButton := True;
-  FStToast.ClickToClose := True;
-  FStToast.PauseOnHover := True;
-  FStToast.MaxCount := 4;
-  FStToast.Duration := 4000;
+  // V0.9：StControls TStToast 组件在 MainForm.dfm 设计期创建并配置，代码不再创建任何界面组件。
   LoadSettings;
   ApplyShareServer;
   // DFM 不再写死端口，启动时按设置初始化 Indy 的默认监听端口；
   // 否则 TIdTCPServer 会沿用设计期 7878 的绑定，界面改了端口也不生效。
-  tcpReceiver.DefaultPort := StrToIntDef(edtTcpPort.Text, DEF_TCP_PORT);
-  httpWeb.DefaultPort := StrToIntDef(edtWebPort.Text, DEF_WEB_PORT);
+  tcpReceiver.DefaultPort := StrToIntDef(FFrameNet.edtTcpPort.Text, DEF_TCP_PORT);
+  httpWeb.DefaultPort := StrToIntDef(FFrameNet.edtWebPort.Text, DEF_WEB_PORT);
   ForceDirectories(GSettings.SaveDir);
   ForceDirectories(GSettings.LogDir);
+  FFrameShare.OnSaveSettings := btnSaveSettingsClick;
+  FFrameInfo.OnToast := ShowToast;
   LoadToControls;
   InitSettingsUI;
   EmbedBrowseForm;
@@ -586,6 +467,7 @@ begin
   tsChart.DoubleBuffered := True;
   FillChar(FChartSend, SizeOf(FChartSend), 0);
   FillChar(FChartRecv, SizeOf(FChartRecv), 0);
+  FillChar(FChartShare, SizeOf(FChartShare), 0);
   // 双缓冲 + 关闭整窗重绘闪烁
   SetListViewDoubleBuffer(lvRecv);
   SetListViewDoubleBuffer(lvLog);
@@ -607,241 +489,21 @@ begin
     [APP_NAME, APP_VERSION, LocalHostName]));
   // 标题与关于模块：用常量动态生成，避免版本升级后 DFM 仍是旧版本号
   Self.Caption := APP_NAME + ' ' + APP_VERSION;
-  lblAboutName.Caption := APP_NAME + ' ' + APP_VERSION;
+  FFrameAbout.SetAppTitle(APP_NAME + ' ' + APP_VERSION);
   { V0.7：本机信息改为按需采集，首次进入设置页时才 RefreshMachineInfo。 }
 end;
 
 { 把以 #13#10 分隔的多行文本填入只读下拉框：每项占一行，默认选第一项，
   用户下拉即可查看全部网卡 / 全部处理器；csDropDownList 不可输入、不可修改。 }
-procedure FillInfoCombo(C: TW11ComboBox; const MultiLine: string);
-var
-  SL: TStringList;
-  I: Integer;
-begin
-  SL := TStringList.Create;
-  try
-    SL.Text := MultiLine;
-    C.Items.BeginUpdate;
-    try
-      C.Items.Clear;
-      for I := 0 to SL.Count - 1 do
-        if Trim(SL[I]) <> '' then
-          C.Items.Add(SL[I]);
-      if C.Items.Count > 0 then
-        C.ItemIndex := 0;
-    finally
-      C.Items.EndUpdate;
-    end;
-  finally
-    SL.Free;
-  end;
-end;
-
 procedure TMainForm.RefreshMachineInfo;
 var
-  M: TMachineInfo;
-  P: Integer;
-  WebPort, FirstIP: string;
+  IP: string;
 begin
-  M := GetMachineInfo;
-  { 同一次枚举结果同时供设置页展示与网页地址使用，避免二次枚举 }
-  FLocalIPs := M.PrimaryIP;
+  FFrameInfo.RefreshMachineInfo(FFrameNet.edtTcpPort.Text,
+    FFrameNet.edtWebPort.Text, IP);
+  FLocalIPs := IP;
   if FLocalIPs = '' then FLocalIPs := '127.0.0.1';
   FMachineInfoLoaded := True;
-  edtHostName.Text := M.HostName;
-  FillInfoCombo(cbxIP, M.IPs);
-  FillInfoCombo(cbxMAC, M.MACs);
-  FillInfoCombo(cbxMask, M.Masks);
-  FillInfoCombo(cbxGateway, M.Gateways);
-  edtOS.Text := M.OSVersion;
-  FillInfoCombo(cbxCPU, M.CPU);
-  edtMem.Text := M.TotalMem;
-  edtUser.Text := M.UserName;
-
-  // 监听端口：取当前设置值（未启动也显示配置值）
-  P := StrToIntDef(Trim(edtTcpPort.Text), 7878);
-  WebPort := Trim(edtWebPort.Text);
-  if WebPort = '' then WebPort := '8090';
-  edtListen.Text := Format('TCP %d（接收服务）  /  HTTP %s（网页端）', [P, WebPort]);
-
-  // 网页地址：使用采集单元给出的首选 IP（多网卡时不再拼接成非法 URL）
-  FirstIP := M.PrimaryIP;
-  if (FirstIP = '') or (Pos('127.0.0.1', FirstIP) = 1) then
-    FirstIP := '127.0.0.1';
-  edtWebUrl.Text := Format('http://%s:%s', [FirstIP, WebPort]);
-  UpdateInfoHints; // Hint 随当前值实时更新（标题/功能说明/当前值/全部项）
-end;
-
-procedure TMainForm.edtInfoMouseDown(Sender: TObject; Button: TMouseButton;
-  Shift: TShiftState; X, Y: Integer);
-begin
-  edtInfoClick(Sender);
-end;
-
-procedure TMainForm.edtInfoClick(Sender: TObject);
-begin
-  // 只读输入框：单击全选文本，方便用户自行 Ctrl+C；绝不自动写剪贴板。
-  // 只读下拉框（csDropDown + cbxInfoKeyDown）：框内文本可用鼠标拖曳选中后 Ctrl+C，
-  // 单击本身不改变剪贴板，避免用户在不知情的情况下覆盖已有内容。
-  if Sender is TEdit then
-  begin
-    TEdit(Sender).SetFocus;
-    TEdit(Sender).SelectAll;
-  end;
-end;
-
-{ 只读信息下拉框：TComboBox 无 ReadOnly 属性，采用设计期原生 csDropDown 样式，
-  用 OnKeyDown 拦掉键入/粘贴，保留方向键、Alt+Down、Ctrl+A、Ctrl+C 与右键菜单。
-  这样鼠标可拖曳选中文本后自行复制，单击或切焦点都不会写剪贴板。 }
-procedure TMainForm.cbxInfoKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-begin
-  if Key in [VK_LEFT, VK_RIGHT, VK_HOME, VK_END, VK_UP, VK_DOWN,
-             VK_PRIOR, VK_NEXT, VK_TAB, VK_RETURN, VK_ESCAPE] then
-    Exit;
-  if ssCtrl in Shift then
-  begin
-    if Key in [Ord('A'), Ord('C'), Ord('F')] then
-      Exit;
-    Key := 0;   // 屏蔽 Ctrl+V / Ctrl+X / Ctrl+Z 等改动文本的组合键
-    Exit;
-  end;
-  if ssAlt in Shift then
-    Exit;      // Alt+Down / Alt+Up 保留，用于展开原生下拉列表
-  Key := 0;    // 普通字符一律不进入编辑区
-end;
-
-{ 把只读下拉框的全部项用 " / " 连接成一行，供"复制全部"使用（不遗漏任何网卡） }
-function ComboAllItems(C: TW11ComboBox): string;
-var
-  I: Integer;
-begin
-  Result := '';
-  for I := 0 to C.Items.Count - 1 do
-  begin
-    if I > 0 then Result := Result + ' / ';
-    Result := Result + C.Items[I];
-  end;
-end;
-
-{ 把标题/功能说明/当前值写成一个多行 Hint，标签与值框共用，鼠标悬停即见。 }
-procedure TMainForm.SetInfoPairHint(ALbl: TLabel; ACtl: TControl;
-  const ATitle, ADesc, AValue: string);
-var
-  H: string;
-begin
-  H := ATitle + sLineBreak + '功能：' + ADesc + sLineBreak + AValue;
-  ALbl.Hint := H;
-  ALbl.ShowHint := True;
-  ACtl.Hint := H;
-  ACtl.ShowHint := True;
-end;
-
-{ 本机信息区：11 项全部刷新 Hint（含实时值与下拉列表全部项） }
-procedure TMainForm.UpdateInfoHints;
-begin
-  SetInfoPairHint(lblHostNameCap, edtHostName,   '计算机名',
-    '本机在网络中的标识名称，接收端可用它定位本机', '当前值：' + edtHostName.Text);
-  SetInfoPairHint(lblOSCap,       edtOS,          '操作系统',
-    '本机 Windows 版本、内部版本号与系统架构',     '当前值：' + edtOS.Text);
-  SetInfoPairHint(lblUserCap,     edtUser,        '当前用户',
-    '当前登录 Windows 的账户名称',                 '当前值：' + edtUser.Text);
-  SetInfoPairHint(lblCPUCap,      cbxCPU,         '处理器',
-    'CPU 型号与核心数量；同型号多核已合并，展开下拉查看全部',
-    '当前项：' + cbxCPU.Text + sLineBreak + '全部处理器：' + ComboAllItems(cbxCPU));
-  SetInfoPairHint(lblMemCap,      edtMem,         '物理内存',
-    '本机已安装内存（RAM）总容量',                 '当前值：' + edtMem.Text);
-  SetInfoPairHint(lblIPCap,       cbxIP,          '本机 IP',
-    '所有活动网卡的 IPv4 地址；多网卡展开下拉查看全部。可在框内拖曳选中文本后按 Ctrl+C 复制；双击本标签只复制纯 IP',
-    '当前项：' + cbxIP.Text + sLineBreak + '全部地址：' + ComboAllItems(cbxIP));
-  SetInfoPairHint(lblMACCap,      cbxMAC,         'MAC 地址',
-    '各网卡的物理硬件地址；多网卡展开下拉查看全部',
-    '当前项：' + cbxMAC.Text + sLineBreak + '全部地址：' + ComboAllItems(cbxMAC));
-  SetInfoPairHint(lblMaskCap,     cbxMask,        '子网掩码',
-    '各网卡 IPv4 地址对应的子网掩码',
-    '当前项：' + cbxMask.Text + sLineBreak + '全部掩码：' + ComboAllItems(cbxMask));
-  SetInfoPairHint(lblGatewayCap,  cbxGateway,     '默认网关',
-    '各网卡配置的默认网关地址',
-    '当前项：' + cbxGateway.Text + sLineBreak + '全部网关：' + ComboAllItems(cbxGateway));
-  SetInfoPairHint(lblListenCap,   edtListen,      '监听端口',
-    '接收服务 TCP 端口与网页桥接 HTTP 端口',       '当前值：' + edtListen.Text);
-  SetInfoPairHint(lblWebUrlCap,   edtWebUrl,      '网页地址',
-    '浏览器打开此地址可访问网页端（需启用网页桥接）', '当前值：' + edtWebUrl.Text);
-end;
-
-{ 双击"本机 IP"标签：只复制纯 IP（去掉 "（网卡名）" 后缀），Toast 轻提示 }
-procedure TMainForm.lblIPCapDblClick(Sender: TObject);
-var
-  V, IP: string;
-  P: Integer;
-begin
-  if cbxIP.Items.Count = 0 then Exit;
-  if cbxIP.ItemIndex < 0 then cbxIP.ItemIndex := 0;
-  V := cbxIP.Items[cbxIP.ItemIndex];
-  P := Pos('（', V);
-  if P > 0 then
-    IP := Trim(Copy(V, 1, P - 1))   // 纯 IP（可能有多个，用逗号分隔）
-  else
-    IP := Trim(V);
-  if IP = '' then Exit;
-  Clipboard.AsText := IP;
-  ShowToast('已复制纯 IP：' + IP);
-end;
-
-{ 右键"复制当前项"：对来源控件执行复制 }
-procedure TMainForm.miCopyInfoItemClick(Sender: TObject);
-var
-  Combo: TW11ComboBox;
-  EditCtl: TEdit;
-begin
-  if pmInfoCopy.PopupComponent is TW11ComboBox then
-  begin
-    Combo := TW11ComboBox(pmInfoCopy.PopupComponent);
-    if Combo.Items.Count = 0 then Exit;
-    if Combo.ItemIndex < 0 then Combo.ItemIndex := 0;
-    Clipboard.AsText := Combo.Items[Combo.ItemIndex];
-    ShowToast('已复制：' + Combo.Items[Combo.ItemIndex]);
-  end
-  else if pmInfoCopy.PopupComponent is TEdit then
-  begin
-    EditCtl := TEdit(pmInfoCopy.PopupComponent);
-    Clipboard.AsText := EditCtl.Text;
-    ShowToast('已复制：' + EditCtl.Text);
-  end;
-end;
-
-{ 右键"复制全部项"：把下拉框所有项连接后复制 }
-procedure TMainForm.miCopyInfoAllClick(Sender: TObject);
-var
-  Combo: TW11ComboBox;
-begin
-  if not (pmInfoCopy.PopupComponent is TW11ComboBox) then Exit;
-  Combo := TW11ComboBox(pmInfoCopy.PopupComponent);
-  Clipboard.AsText := ComboAllItems(Combo);
-  ShowToast('已复制全部项（共 ' + IntToStr(Combo.Items.Count) + ' 项）');
-end;
-
-procedure TMainForm.btnCopyAllInfoClick(Sender: TObject);
-var
-  SL: TStringList;
-begin
-  SL := TStringList.Create;
-  try
-    SL.Add('计算机名：' + edtHostName.Text);
-    SL.Add('本机 IP：' + ComboAllItems(cbxIP));
-    SL.Add('MAC 地址：' + ComboAllItems(cbxMAC));
-    SL.Add('子网掩码：' + ComboAllItems(cbxMask));
-    SL.Add('默认网关：' + ComboAllItems(cbxGateway));
-    SL.Add('操作系统：' + edtOS.Text);
-    SL.Add('处理器：' + ComboAllItems(cbxCPU));
-    SL.Add('物理内存：' + edtMem.Text);
-    SL.Add('当前用户：' + edtUser.Text);
-    SL.Add('监听端口：' + edtListen.Text);
-    SL.Add('网页地址：' + edtWebUrl.Text);
-    Clipboard.AsText := SL.Text;
-  finally
-    SL.Free;
-  end;
-  ShowToast('本机信息已复制到剪贴板。');
 end;
 
 procedure TMainForm.FormShow(Sender: TObject);
@@ -977,22 +639,6 @@ begin
   Result.Data := Pointer(AIndex + 1);
 end;
 
-procedure TMainForm.FillShareRootsList;
-var
-  Roots: TStringArray;
-  I: Integer;
-begin
-  lstShareRoots.Items.BeginUpdate;
-  try
-    lstShareRoots.Items.Clear;
-    Roots := ShareRootsArray;
-    for I := 0 to High(Roots) do
-      lstShareRoots.Items.Add(Roots[I]);
-  finally
-    lstShareRoots.Items.EndUpdate;
-  end;
-end;
-
 function TMainForm.ShareRootListText: string;
 var
   Roots: TStringArray;
@@ -1013,14 +659,7 @@ var
 begin
   if FSettingsTreeReady then Exit;
 
-  // 创建各分支的 Frame 页面（均为 TFrame 派生类，独立单元 + DFM）
-  FFrameNet := TFrameNet.Create(Self);
-  FFrameBandwidth := TFrameBandwidth.Create(Self);
-  FFrameSecurity := TFrameSecurity.Create(Self);
-  FFrameUi := TFrameUi.Create(Self);
-  FFrameShare := TFrameShare.Create(Self);
-  FFrameInfo := TFrameInfo.Create(Self);
-  FFrameAbout := TFrameAbout.Create(Self);
+  // 各设置分支 Frame 均在 MainForm.dfm 设计期创建，此处只登记索引与构建左侧树
   FSettingsFrames[SF_NET] := FFrameNet;
   FSettingsFrames[SF_BANDWIDTH] := FFrameBandwidth;
   FSettingsFrames[SF_SECURITY] := FFrameSecurity;
@@ -1028,84 +667,6 @@ begin
   FSettingsFrames[SF_SHARE] := FFrameShare;
   FSettingsFrames[SF_INFO] := FFrameInfo;
   FSettingsFrames[SF_ABOUT] := FFrameAbout;
-  FFrameNet.Parent := pnlSettingsPage;
-  FFrameNet.Align := alClient;
-  FFrameNet.Visible := False;
-  FFrameBandwidth.Parent := pnlSettingsPage;
-  FFrameBandwidth.Align := alClient;
-  FFrameBandwidth.Visible := False;
-  FFrameSecurity.Parent := pnlSettingsPage;
-  FFrameSecurity.Align := alClient;
-  FFrameSecurity.Visible := False;
-  FFrameUi.Parent := pnlSettingsPage;
-  FFrameUi.Align := alClient;
-  FFrameUi.Visible := False;
-  FFrameShare.Parent := pnlSettingsPage;
-  FFrameShare.Align := alClient;
-  FFrameShare.Visible := False;
-  FFrameInfo.Parent := pnlSettingsPage;
-  FFrameInfo.Align := alClient;
-  FFrameInfo.Visible := False;
-  FFrameAbout.Parent := pnlSettingsPage;
-  FFrameAbout.Align := alClient;
-  FFrameAbout.Visible := False;
-
-  // 将原设置控件装入对应 Frame（保持原有事件处理器与字段绑定）
-  grpNet.Parent := FFrameNet;
-  grpNet.Left := 12;
-  grpNet.Top := 12;
-  grpTransfer.Parent := FFrameNet;
-  grpTransfer.Left := 12;
-  grpTransfer.Top := 112;
-
-  grpBandwidth.Parent := FFrameBandwidth;
-  grpBandwidth.Left := 12;
-  grpBandwidth.Top := 12;
-
-  grpSecurity.Parent := FFrameSecurity;
-  grpSecurity.Left := 12;
-  grpSecurity.Top := 12;
-
-  grpDonePrompt.Parent := FFrameUi;
-  grpDonePrompt.Left := 12;
-  grpDonePrompt.Top := 12;
-  chkTaskbarProgress.Parent := FFrameUi;
-  chkTaskbarProgress.Left := 16;
-  chkTaskbarProgress.Top := 78;
-
-  grpShareSession.Parent := FFrameShare;
-  grpShareSession.Left := 12;
-  grpShareSession.Top := 12;
-  lblShareHint.Parent := FFrameShare;
-  lblShareHint.Left := 18;
-  lblShareHint.Top := 392;
-  lblShareStatus.Parent := FFrameShare;
-  lblShareStatus.Left := 18;
-  lblShareStatus.Top := 452;
-  btnSaveShareSettings.Parent := FFrameShare;
-  btnSaveShareSettings.Left := 18;
-  btnSaveShareSettings.Top := 484;
-
-  grpInfo.Parent := FFrameInfo;
-  grpInfo.Left := 12;
-  grpInfo.Top := 12;
-
-  grpAbout.Parent := FFrameAbout;
-  grpAbout.Left := 12;
-  grpAbout.Top := 12;
-
-  // 保存 / 退出按钮固定在底部操作条，切换任意设置分支都可用
-  btnSaveSettings.Parent := pnlSettingsBottom;
-  btnSaveSettings.Left := 12;
-  btnSaveSettings.Top := 8;
-  btnSaveSettings.Anchors := [akLeft, akTop];
-  btnExitApp.Parent := pnlSettingsBottom;
-  btnExitApp.Left := 144;
-  btnExitApp.Top := 8;
-  btnExitApp.Anchors := [akLeft, akTop];
-
-  // 旧 PageControl 仅作为控件流式加载容器，界面不再显示
-  pgcSettings.Visible := False;
 
   // 构建左侧树状分支
   tvSettings.Items.BeginUpdate;
@@ -1208,20 +769,17 @@ end;
 
 function TMainForm.ToastCount: Integer;
 begin
-  if FStToast <> nil then Result := FStToast.Count else Result := 0;
+  if StToast <> nil then Result := StToast.Count else Result := 0;
 end;
 
 procedure TMainForm.LoadToControls;
-var
-  P: Integer;
 begin
-  edtTcpPort.Text := IntToStr(GSettings.TcpPort);
-  edtWebPort.Text := IntToStr(GSettings.WebPort);
-  edtChunkSize.Text := IntToStr(GSettings.ChunkSize div 1024); // KB
-  edtRetryCount.Text := IntToStr(GSettings.RetryCount);
-  edtPasswordDefault.Text := GSettings.Password;
-  chkCryptoDefault.Checked := GSettings.EnableCrypto;
-  edtSaveDir.Text := GSettings.SaveDir;
+  FFrameNet.LoadFromSettings;
+  FFrameSecurity.LoadFromSettings;
+  FFrameBandwidth.LoadFromSettings;
+  FFrameUi.LoadFromSettings;
+  FFrameShare.LoadFromSettings;
+  inlndtSaveDir.Text := GSettings.SaveDir;
   edtTargetPort.Text := IntToStr(GSettings.TcpPort);
   { V0.7：CheckBox.Checked 赋值会触发 OnClick，启动时不要因此启动网页服务。
     临时摘掉事件，恢复后再由用户进入设置页按需启动。 }
@@ -1231,30 +789,6 @@ begin
   finally
     chkEnableWeb.OnClick := chkEnableWebClick;
   end;
-  // V0.3：带宽限制（0 = 不限速）
-  chkLimitSend.Checked := GSettings.SendLimitKB > 0;
-  edtSendLimit.Text := IntToStr(GSettings.SendLimitKB);
-  chkLimitRecv.Checked := GSettings.RecvLimitKB > 0;
-  edtRecvLimit.Text := IntToStr(GSettings.RecvLimitKB);
-  chkTaskbarProgress.Checked := GSettings.TaskbarProgress;
-  rbPromptToast.Checked := GSettings.DonePromptMode = 0;
-  rbPromptDialog.Checked := GSettings.DonePromptMode = 1;
-  ApplyBandwidthEnabled;
-  ApplyCryptoEnabled;  // V0.8.3：读入设置后同步密码框/显示按钮的启用态
-  // 方案 B：共享会话设置（原独立「共享设置」窗口已并入设置页「共享会话」子页签）
-  P := ShareEffectivePerms;
-  chkShareEnabled.Checked := GSettings.ShareEnabled;
-  edtSharePort.Text := IntToStr(GSettings.SharePort);
-  if GSettings.SharePort < 1 then
-    edtSharePort.Text := IntToStr(DEF_SHARE_PORT);
-  FillShareRootsList;
-  edtSharePass.Text := GSettings.SharePassword;
-  chkSharePermDownload.Checked := True;
-  chkSharePermUpload.Checked := (P and SHARE_PERM_UPLOAD) <> 0;
-  chkSharePermOverwrite.Checked := (P and SHARE_PERM_OVERWRITE) <> 0;
-  chkSharePermMkdir.Checked := (P and SHARE_PERM_MKDIR) <> 0;
-  chkSharePermRename.Checked := (P and SHARE_PERM_RENAME) <> 0;
-  chkSharePermDelete.Checked := (P and SHARE_PERM_DELETE) <> 0;
   FillHostCombo;
 end;
 
@@ -1286,84 +820,15 @@ begin
 end;
 
 { 带宽限制：未勾选"限制"时输入框灰显，避免误以为 0 之外的数字生效 }
-procedure TMainForm.ApplyBandwidthEnabled;
-begin
-  edtSendLimit.Enabled := chkLimitSend.Checked;
-  edtRecvLimit.Enabled := chkLimitRecv.Checked;
-end;
-
-procedure TMainForm.chkLimitClick(Sender: TObject);
-begin
-  ApplyBandwidthEnabled;
-end;
-
-{ V0.8.3：加密设置只在设置页维护；发送页不再有独立加密勾选和密码框。
-  勾选态同时联动密码输入框与"显示密码"按钮：取消勾选时两者一起灰显，
-  避免用户误以为密码仍生效，也避免对灰显密码误点显示按钮。 }
-procedure TMainForm.ApplyCryptoEnabled;
-begin
-  edtPasswordDefault.Enabled := chkCryptoDefault.Checked;
-  btnSetShowPwd.Enabled := chkCryptoDefault.Checked;
-  // 取消勾选时若密码正处于明文显示，恢复掩码并复位按钮，避免密码在"加密已关"状态下裸露
-  if (not chkCryptoDefault.Checked) and (edtPasswordDefault.PasswordChar = #0) then
-  begin
-    edtPasswordDefault.PasswordChar := '*';
-    btnSetShowPwd.Caption := 'V';
-    btnSetShowPwd.Hint := '点击显示密码（按钮位于密码框右侧）';
-  end;
-end;
-
-procedure TMainForm.chkCryptoDefaultClick(Sender: TObject);
-begin
-  ApplyCryptoEnabled;
-end;
-
 procedure TMainForm.SaveFromControls;
-var
-  RootVals: TStringArray;
-  I: Integer;
 begin
-  GSettings.TcpPort := StrToIntDef(edtTcpPort.Text, DEF_TCP_PORT);
-  GSettings.WebPort := StrToIntDef(edtWebPort.Text, DEF_WEB_PORT);
-  GSettings.ChunkSize := StrToIntDef(edtChunkSize.Text, DEF_CHUNK_SIZE div 1024) * 1024;
-  GSettings.RetryCount := StrToIntDef(edtRetryCount.Text, DEF_RETRY);
-  GSettings.Password := edtPasswordDefault.Text;
-  GSettings.EnableCrypto := chkCryptoDefault.Checked;
-  GSettings.SaveDir := edtSaveDir.Text;
+  FFrameNet.SaveToSettings;
+  FFrameSecurity.SaveToSettings;
+  FFrameBandwidth.SaveToSettings;
+  FFrameUi.SaveToSettings;
+  FFrameShare.SaveToSettings;
+  GSettings.SaveDir := inlndtSaveDir.Text;
   GSettings.EnableWeb := chkEnableWeb.Checked;
-  // V0.3：带宽限制（0 = 不限速；勾选但填 0 也视为不限速）
-  GSettings.SendLimitKB := 0;
-  if chkLimitSend.Checked then
-    GSettings.SendLimitKB := StrToIntDef(Trim(edtSendLimit.Text), 0);
-  GSettings.RecvLimitKB := 0;
-  if chkLimitRecv.Checked then
-    GSettings.RecvLimitKB := StrToIntDef(Trim(edtRecvLimit.Text), 0);
-  GSettings.TaskbarProgress := chkTaskbarProgress.Checked;
-  if rbPromptDialog.Checked then GSettings.DonePromptMode := 1
-  else GSettings.DonePromptMode := 0;
-  // 方案 B：共享会话设置（权限位 + 口令 + 白名单根目录）
-  GSettings.ShareEnabled := chkShareEnabled.Checked;
-  GSettings.SharePort := StrToIntDef(Trim(edtSharePort.Text), DEF_SHARE_PORT);
-  SetLength(RootVals, lstShareRoots.Items.Count);
-  for I := 0 to lstShareRoots.Items.Count - 1 do
-  begin
-    RootVals[I] := Trim(lstShareRoots.Items[I]);
-    if RootVals[I] <> '' then
-      RootVals[I] := ExcludeTrailingPathDelimiter(ExpandFileName(RootVals[I]));
-  end;
-  SetShareRootsArray(RootVals);
-  GSettings.SharePassword := edtSharePass.Text;
-  GSettings.SharePerms := SHARE_PERM_DOWNLOAD;
-  if chkSharePermUpload.Checked then
-    GSettings.SharePerms := GSettings.SharePerms or SHARE_PERM_UPLOAD;
-  if chkSharePermOverwrite.Checked then
-    GSettings.SharePerms := GSettings.SharePerms or SHARE_PERM_OVERWRITE;
-  if chkSharePermMkdir.Checked then
-    GSettings.SharePerms := GSettings.SharePerms or SHARE_PERM_MKDIR;
-  if chkSharePermRename.Checked then
-    GSettings.SharePerms := GSettings.SharePerms or SHARE_PERM_RENAME;
-  if chkSharePermDelete.Checked then
-    GSettings.SharePerms := GSettings.SharePerms or SHARE_PERM_DELETE;
 end;
 
 function TMainForm.ConfirmRunningGuard: Boolean;
@@ -1648,22 +1113,6 @@ begin
   ApplySendButtonsState;
 end;
 
-procedure TMainForm.btnSetShowPwdClick(Sender: TObject);
-begin
-  if edtPasswordDefault.PasswordChar = '*' then
-  begin
-    edtPasswordDefault.PasswordChar := #0;
-    btnSetShowPwd.Caption := 'H';
-    btnSetShowPwd.Hint := '点击隐藏密码';
-  end
-  else
-  begin
-    edtPasswordDefault.PasswordChar := '*';
-    btnSetShowPwd.Caption := 'V';
-    btnSetShowPwd.Hint := '点击显示密码（按钮位于密码框右侧）';
-  end;
-end;
-
 procedure TMainForm.btnStopClick(Sender: TObject);
 begin
   if AddTaskRunning then
@@ -1717,7 +1166,7 @@ begin
     begin
       if not tcpReceiver.Active then
       begin
-        tcpReceiver.DefaultPort := StrToIntDef(edtTcpPort.Text, DEF_TCP_PORT);
+        tcpReceiver.DefaultPort := StrToIntDef(FFrameNet.edtTcpPort.Text, DEF_TCP_PORT);
         tcpReceiver.Active := True;
       end;
     end
@@ -1731,11 +1180,11 @@ begin
       LogSimple('SERVER', '失败', Format('接收服务启动失败（端口 %d）：%s。' +
         '常见原因：端口已被其他程序占用（如另一个 LANFileTransfer 实例）、' +
         '被安全软件拦截或需要管理员权限。',
-        [StrToIntDef(edtTcpPort.Text, DEF_TCP_PORT), E.Message]));
+        [StrToIntDef(FFrameNet.edtTcpPort.Text, DEF_TCP_PORT), E.Message]));
       MessageDlg(Format('接收服务启动失败（端口 %d 可能已被占用）：' + sLineBreak +
         '%s' + sLineBreak + sLineBreak +
         '请换一个端口（如 7879）或关闭占用该端口的程序后重试。',
-        [StrToIntDef(edtTcpPort.Text, DEF_TCP_PORT), E.Message]),
+        [StrToIntDef(FFrameNet.edtTcpPort.Text, DEF_TCP_PORT), E.Message]),
         mtError, [mbOK], 0);
     end;
   end;
@@ -1749,7 +1198,7 @@ begin
     begin
       if not httpWeb.Active then
       begin
-        httpWeb.DefaultPort := StrToIntDef(edtWebPort.Text, DEF_WEB_PORT);
+        httpWeb.DefaultPort := StrToIntDef(FFrameNet.edtWebPort.Text, DEF_WEB_PORT);
         httpWeb.Active := True;
       end;
     end
@@ -1769,7 +1218,7 @@ begin
   begin
     if WantOn then
       lblWebInfo.Caption := Format('网页端地址：http://%s:%d  （其他设备用浏览器打开即可发送/接收）',
-        [FLocalIPs, StrToIntDef(edtWebPort.Text, DEF_WEB_PORT)])
+        [FLocalIPs, StrToIntDef(FFrameNet.edtWebPort.Text, DEF_WEB_PORT)])
     else
       lblWebInfo.Caption := '网页端未启用';
   end;
@@ -1778,10 +1227,10 @@ end;
 procedure TMainForm.btnChooseDirClick(Sender: TObject);
 var DirSel: string;
 begin
-  DirSel := edtSaveDir.Text;
+  DirSel := inlndtSaveDir.Text;
   if SelectDirectory('选择接收保存目录', '', DirSel) then
   begin
-    edtSaveDir.Text := DirSel;
+    inlndtSaveDir.Text := DirSel;
     GSettings.SaveDir := DirSel;
     ForceDirectories(GSettings.SaveDir);
   end;
@@ -1961,7 +1410,7 @@ end;
 procedure TMainForm.tmrChartTimer(Sender: TObject);
 var
   I: Integer;
-  SendSpd, RecvSpd: Double;
+  SendSpd, RecvSpd, ShareSpd: Double;
 begin
   if not FChartOn then Exit;
   // V0.4 修正：切换页签不能停止采样；采样始终继续，只有本页可见时才重绘，
@@ -1984,15 +1433,19 @@ begin
   finally
     GRecvLock.Leave;
   end;
+  // 远端共享下载与普通收发并行时各占一条独立曲线，互不覆盖、互不混算
+  ShareSpd := GetShareSpeedBps;
 
   if FChartCount >= Length(FChartSend) then
   begin
     Move(FChartSend[1], FChartSend[0], (Length(FChartSend) - 1) * SizeOf(Double));
     Move(FChartRecv[1], FChartRecv[0], (Length(FChartRecv) - 1) * SizeOf(Double));
+    Move(FChartShare[1], FChartShare[0], (Length(FChartShare) - 1) * SizeOf(Double));
     FChartCount := Length(FChartSend) - 1;
   end;
   FChartSend[FChartCount] := SendSpd;
   FChartRecv[FChartCount] := RecvSpd;
+  FChartShare[FChartCount] := ShareSpd;
   Inc(FChartCount);
   if pgcMain.ActivePage = tsChart then
     pbChartPaint(imgChart);
@@ -2052,6 +1505,7 @@ begin
   begin
     if FChartSend[I] > MaxV then MaxV := FChartSend[I];
     if FChartRecv[I] > MaxV then MaxV := FChartRecv[I];
+    if FChartShare[I] > MaxV then MaxV := FChartShare[I];
   end;
   MaxMB := MaxV / 1048576.0;
   if MaxMB < 1 then MaxMB := 1;
@@ -2089,6 +1543,11 @@ begin
     C.MoveTo(XOf(0), YOf(FChartRecv[0]));
     for I := 1 to FChartCount - 1 do
       C.LineTo(XOf(I), YOf(FChartRecv[I]));
+
+    C.Pen.Color := clGreen;
+    C.MoveTo(XOf(0), YOf(FChartShare[0]));
+    for I := 1 to FChartCount - 1 do
+      C.LineTo(XOf(I), YOf(FChartShare[I]));
     C.Pen.Width := 1;
   end;
 
@@ -2096,13 +1555,17 @@ begin
   C.TextOut(L, 0, '■ 发送');
   C.Font.Color := clBlue;
   C.TextOut(L + 70, 0, '■ 接收');
+  C.Font.Color := clGreen;
+  C.TextOut(L + 140, 0, '■ 共享下载');
   C.Font.Color := clGray;
   if FChartCount > 0 then
-    C.TextOut(L + 150, 0,
-      Format('当前：发送 %s  接收 %s', [FormatSpeed(FChartSend[FChartCount - 1]),
-      FormatSpeed(FChartRecv[FChartCount - 1])]))
+    C.TextOut(L + 250, 0,
+      Format('当前：发送 %s  接收 %s  共享下载 %s',
+      [FormatSpeed(FChartSend[FChartCount - 1]),
+       FormatSpeed(FChartRecv[FChartCount - 1]),
+       FormatSpeed(FChartShare[FChartCount - 1])]))
   else
-    C.TextOut(L + 150, 0, '点击"显示实时曲线"开始采样');
+    C.TextOut(L + 250, 0, '点击"显示实时曲线"开始采样');
   if imgChart <> nil then
   begin
     imgChart.Picture.Bitmap.Assign(FChartBmp);
@@ -2120,6 +1583,7 @@ begin
     FChartCount := 0;
     FillChar(FChartSend, SizeOf(FChartSend), 0);
     FillChar(FChartRecv, SizeOf(FChartRecv), 0);
+    FillChar(FChartShare, SizeOf(FChartShare), 0);
     FChartOn := True;
     tmrChart.Enabled := True;
     btnShowChart.Caption := '停止实时曲线';
@@ -2131,6 +1595,7 @@ begin
     FChartCount := 0;
     FillChar(FChartSend, SizeOf(FChartSend), 0);
     FillChar(FChartRecv, SizeOf(FChartRecv), 0);
+    FillChar(FChartShare, SizeOf(FChartShare), 0);
     btnShowChart.Caption := '显示实时曲线';
     pbChartPaint(imgChart); // 点停止立即清空并重画
   end;
@@ -2209,8 +1674,8 @@ end;
   1 = 弹窗 MessageBox（需手动点确定）。 }
 procedure TMainForm.ShowToast(const AMsg: string; AKind: TStToastKind);
 begin
-  if FStToast <> nil then
-    FStToast.ShowEx(AMsg, AKind);
+  if StToast <> nil then
+    StToast.ShowEx(AMsg, AKind);
 end;
 
 procedure TMainForm.DoDonePrompt(const AMsg: string; AKind: TStToastKind);
@@ -2228,97 +1693,55 @@ begin
     end;
     MessageDlg(AMsg, DlgType, [mbOK], 0);
   end
-  else if FStToast <> nil then
-    FStToast.Persistent(AMsg, AKind);
+  else if StToast <> nil then
+    StToast.Persistent(AMsg, AKind);
 end;
 
-{ ---------------- V0.9：InlineEdit 标签态右键菜单（含常用目录） ---------------- }
-
-function TMainForm.CommonDirPath(ATag: Integer): string;
-var
-  Buf: array[0..MAX_PATH] of Char;
-  Roots: TStringArray;
-
-  function GetFolder(ACsidl: Integer): string;
-  begin
-    Result := '';
-    FillChar(Buf, SizeOf(Buf), 0);
-    if SHGetFolderPathCompat(0, ACsidl, 0, 0, @Buf[0]) = 0 then
-      Result := Buf;
-  end;
-
-begin
-  Result := '';
-  case ATag of
-    1: Result := GetFolder($0010);                    // CSIDL_DESKTOPDIRECTORY 桌面
-    2: Result := GetFolder($0005);                    // CSIDL_PERSONAL 我的文档
-    3: begin                                          // 下载目录：%USERPROFILE%\Downloads
-         Result := GetFolder($0028);                  // CSIDL_PROFILE
-         if Result <> '' then
-           Result := IncludeTrailingPathDelimiter(Result) + 'Downloads';
-       end;
-    4: Result := ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)));
-    5: Result := GSettings.SaveDir;
-    6: Result := GSettings.LogDir;
-    7: begin
-         Roots := ShareRootsArray;
-         if Length(Roots) > 0 then Result := Roots[0];
-       end;
-  end;
-end;
-
-procedure TMainForm.edtWebUrlLabelContext(Sender: TObject; X, Y: Integer);
+procedure TMainForm.inlndtSaveDirLabelContext(Sender: TObject; X, Y: Integer);
 var
   P: TPoint;
 begin
-  if pmInfoUrl = nil then Exit;
-  P := edtWebUrl.ClientToScreen(Point(X, Y));
-  pmInfoUrl.Popup(P.X, P.Y);
+  if pmSaveDir = nil then Exit;
+  P := inlndtSaveDir.ClientToScreen(Point(X, Y));
+  pmSaveDir.Popup(P.X, P.Y);
 end;
 
-procedure TMainForm.miInfoCopyUrlClick(Sender: TObject);
-begin
-  if Trim(edtWebUrl.Text) = '' then Exit;
-  Clipboard.AsText := edtWebUrl.Text;
-  ShowToast('已复制网页地址：' + edtWebUrl.Text, tkSuccess);
-end;
-
-procedure TMainForm.miInfoOpenUrlClick(Sender: TObject);
-begin
-  if Trim(edtWebUrl.Text) = '' then Exit;
-  ShellExecute(Handle, 'open', PChar(edtWebUrl.Text), nil, nil, SW_SHOWNORMAL);
-end;
-
-procedure TMainForm.miInfoCommonDirClick(Sender: TObject);
+procedure TMainForm.miSaveDirCommonClick(Sender: TObject);
 var
   Dir: string;
   Tag: Integer;
 begin
   if not (Sender is TMenuItem) then Exit;
   Tag := TMenuItem(Sender).Tag;
+  if Tag = 0 then
+  begin
+    btnChooseDirClick(nil);
+    Exit;
+  end;
   Dir := CommonDirPath(Tag);
   if Dir = '' then
   begin
     ShowToast('未能定位该常用目录。', tkWarning);
     Exit;
   end;
-  if not DirectoryExists(Dir) then
+  if (Tag <> 5) and (Tag <> 6) and (Tag <> 7) and (not DirectoryExists(Dir)) then
   begin
     ShowToast('目录不存在：' + Dir, tkWarning);
     Exit;
   end;
-  Clipboard.AsText := Dir;
-  ShowToast('已复制常用目录：' + Dir, tkSuccess);
+  inlndtSaveDir.Text := Dir;
+  GSettings.SaveDir := Dir;
+  ShowToast('已设置接收保存目录：' + Dir, tkSuccess);
 end;
 
-{ 进度暂存目录只在里面没有任何文件（含子目录中的 .part）时删除，
-  避免误删正在续传的任务；有文件则原样保留。 }
+{ ---------------- V0.9：InlineEdit 标签态右键菜单（含常用目录） ---------------- }
+
 procedure TMainForm.CleanupEmptyPartDirs;
 var
   Root: string;
   Files: TStringArray;
 begin
-  Root := Trim(edtSaveDir.Text);
+  Root := Trim(inlndtSaveDir.Text);
   if Root = '' then Exit;
   Root := TPath.Combine(Root, '.lfpart');
   if not DirectoryExists(Root) then Exit;
@@ -2621,7 +2044,7 @@ begin
   lblRecvPct.Caption := Format('%.1f%%', [RecvPct]);
 
   { 任务栏按钮进度：优先显示发送，其次接收；仅校验时走不确定进度 }
-  if chkTaskbarProgress.Checked then
+  if FFrameUi.chkTaskbarProgress.Checked then
   begin
     if (SendTaskRunning or AnySending) and (SendTotal > 0) then
       UpdateTaskbarProgress(TBPF_NORMAL, Trunc(SendPct))
@@ -2727,12 +2150,12 @@ begin
 
   if tcpReceiver.Active then
     SetPanelText(sbMain.Panels[4], '接收服务：开 ' +
-      IntToStr(StrToIntDef(edtTcpPort.Text, DEF_TCP_PORT)))
+      IntToStr(StrToIntDef(FFrameNet.edtTcpPort.Text, DEF_TCP_PORT)))
   else
     SetPanelText(sbMain.Panels[4], '接收服务：关闭');
   if httpWeb.Active then
     SetPanelText(sbMain.Panels[5], '网页端：开 ' +
-      IntToStr(StrToIntDef(edtWebPort.Text, DEF_WEB_PORT)))
+      IntToStr(StrToIntDef(FFrameNet.edtWebPort.Text, DEF_WEB_PORT)))
   else
     SetPanelText(sbMain.Panels[5], '网页端：关闭');
   FitStatusPanels; // 文本变化后按实际宽度分配，避免截断/大片空白
@@ -4196,20 +3619,9 @@ begin
 end;
 
 procedure TMainForm.miHelpDocClick(Sender: TObject);
-var
-  P: string;
 begin
-  P := TPath.Combine(TPath.Combine(ExtractFilePath(ParamStr(0)), 'Help'),
-    '帮助文档.html');
-  if not TFile.Exists(P) then
-  begin
-    MessageDlg('未找到帮助文档：' + P, mtWarning, [mbOK], 0);
-    Exit;
-  end;
-  ShellExecute(Handle, 'open', PChar(P), nil, nil, SW_SHOWNORMAL);
+  FFrameAbout.OpenHelpDoc;
 end;
-
-{ ---------------- 方案 B：只读共享会话 ---------------- }
 
 procedure TMainForm.ApplyShareServer;
 var
@@ -4254,8 +3666,8 @@ begin
         Format('监听端口=%d，共享目录 %d 个=%s，权限位=%d（%s），认证=SHA-256 挑战应答，传输加密=AES-256-GCM',
           [GSettings.SharePort, Length(Roots), RootText, ShareEffectivePerms,
            SharePermsText(ShareEffectivePerms)]));
-      lblShareStatus.Caption := Format('当前状态：正在监听端口 %d；共享目录 %d 个：%s；权限：%s',
-        [GSettings.SharePort, Length(Roots), RootNames, SharePermsText(ShareEffectivePerms)]);
+      FFrameShare.SetShareStatus(Format('当前状态：正在监听端口 %d；共享目录 %d 个：%s；权限：%s',
+        [GSettings.SharePort, Length(Roots), RootNames, SharePermsText(ShareEffectivePerms)]));
     end
     else
     begin
@@ -4264,7 +3676,7 @@ begin
           Format('共享会话配置不完整或端口绑定失败（启用=%s 端口=%d 共享目录数=%d 目录="%s" 口令长度=%d）',
             [BoolToCn(Enabled), GSettings.SharePort, Length(Roots), RootText,
              Length(GSettings.SharePassword)]), llWarn);
-      lblShareStatus.Caption := '当前状态：未启用共享会话（不会开放共享监听端口）。';
+      FFrameShare.SetShareStatus('当前状态：未启用共享会话（不会开放共享监听端口）。');
     end;
   except
     on E: Exception do
@@ -4272,7 +3684,7 @@ begin
       ShareLog('LISTEN', '启动失败', RootText, 0, '',
         Format('共享端口=%d 启动失败：%s: %s',
           [GSettings.SharePort, E.ClassName, E.Message]), llError);
-      lblShareStatus.Caption := '当前状态：共享服务启动失败：' + E.Message;
+      FFrameShare.SetShareStatus('当前状态：共享服务启动失败：' + E.Message);
     end;
   end;
 end;
@@ -4280,54 +3692,6 @@ end;
 procedure TMainForm.tcpShareExecute(AContext: TIdContext);
 begin
   HandleShareSession(AContext);
-end;
-
-procedure TMainForm.btnAddShareRootClick(Sender: TObject);
-var
-  Dir, Norm: string;
-  I: Integer;
-  Found: Boolean;
-begin
-  Dir := '';
-  if not SelectDirectory('选择允许共享的目录（可多次添加）', '', Dir) then Exit;
-  Dir := Trim(Dir);
-  if Dir = '' then Exit;
-  Norm := ExcludeTrailingPathDelimiter(ExpandFileName(Dir));
-  if not DirectoryExists(Norm) then
-  begin
-    MessageDlg('所选目录不存在：' + Dir, mtWarning, [mbOK], 0);
-    Exit;
-  end;
-  Found := False;
-  for I := 0 to lstShareRoots.Items.Count - 1 do
-    if SameText(ExcludeTrailingPathDelimiter(ExpandFileName(lstShareRoots.Items[I])), Norm) then
-    begin
-      Found := True;
-      Break;
-    end;
-  if Found then
-  begin
-    MessageDlg('该目录已在共享目录列表中。', mtInformation, [mbOK], 0);
-    Exit;
-  end;
-  lstShareRoots.Items.Add(Norm);
-end;
-
-procedure TMainForm.btnRemoveShareRootClick(Sender: TObject);
-begin
-  if lstShareRoots.ItemIndex < 0 then
-  begin
-    MessageDlg('请先在列表中选择要移除的共享目录。', mtInformation, [mbOK], 0);
-    Exit;
-  end;
-  lstShareRoots.Items.Delete(lstShareRoots.ItemIndex);
-end;
-
-procedure TMainForm.chkSharePermUploadClick(Sender: TObject);
-begin
-  // 取消「允许上传新文件」时同时取消「允许覆盖已有文件」，避免保存时报校验错误
-  if not chkSharePermUpload.Checked then
-    chkSharePermOverwrite.Checked := False;
 end;
 
 procedure TMainForm.EmbedBrowseForm;
@@ -4355,4 +3719,7 @@ begin
     FBrowseForm.FocusHost;
 end;
 
+
+initialization
+  RegisterClass(TStToast);
 end.

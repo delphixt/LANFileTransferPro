@@ -1,22 +1,50 @@
 unit uFrameNet;
 
-{ 网络与传输设置框架：承载网络端口与传输参数控件
-  V0.9：设置页改为「左侧树状分支 + 右侧 Frame 框架」结构，
-  本 Frame 作为对应设置分支的页面容器（内容控件由主窗体在运行时装入）。 }
+{ 网络与传输设置框架（V0.9：设置页树分支 + Frame 架构）
+  控件全部在设计期 uFrameNet.dfm 中创建；加载/保存逻辑随控件迁入本 Frame。 }
 
 interface
 
 uses
-  Windows, SysUtils, Classes, Graphics, Controls, Forms, Dialogs;
+  Windows, SysUtils, Classes, Graphics, Controls, Forms, Dialogs, StdCtrls,
+  W11Buttons, W11Edits, uModels;
 
 type
   TFrameNet = class(TFrame)
-  private
+    grpNet: TGroupBox;
+    lblTcpPort: TLabel;
+    lblWebPort: TLabel;
+    edtTcpPort: TW11TextBox;
+    edtWebPort: TW11TextBox;
+    grpTransfer: TGroupBox;
+    lblChunkSize: TLabel;
+    lblRetryCount: TLabel;
+    lblChunkHint: TLabel;
+    edtChunkSize: TW11TextBox;
+    edtRetryCount: TW11TextBox;
   public
+    procedure LoadFromSettings;
+    procedure SaveToSettings;
   end;
 
 implementation
 
 {$R *.dfm}
+
+procedure TFrameNet.LoadFromSettings;
+begin
+  edtTcpPort.Text := IntToStr(GSettings.TcpPort);
+  edtWebPort.Text := IntToStr(GSettings.WebPort);
+  edtChunkSize.Text := IntToStr(GSettings.ChunkSize div 1024); // KB
+  edtRetryCount.Text := IntToStr(GSettings.RetryCount);
+end;
+
+procedure TFrameNet.SaveToSettings;
+begin
+  GSettings.TcpPort := StrToIntDef(edtTcpPort.Text, DEF_TCP_PORT);
+  GSettings.WebPort := StrToIntDef(edtWebPort.Text, DEF_WEB_PORT);
+  GSettings.ChunkSize := StrToIntDef(edtChunkSize.Text, DEF_CHUNK_SIZE div 1024) * 1024;
+  GSettings.RetryCount := StrToIntDef(edtRetryCount.Text, DEF_RETRY);
+end;
 
 end.

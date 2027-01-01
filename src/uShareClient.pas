@@ -17,8 +17,10 @@ uses
 type
   TBrowseProgressProc = procedure(const ARelPath: string;
     ADone, ATotal: Int64; AData: Pointer);
+  TShareCancelProc = function(AData: Pointer): Boolean;
 
   EShareClientError = class(Exception);
+  EShareCancelled = class(EShareClientError);
 
   TShareClient = class
   private
@@ -32,6 +34,9 @@ type
     FRootName: string;
     FPerms: Integer;
     FLastError: string;
+    FCancelProc: TShareCancelProc;
+    FCancelData: Pointer;
+    procedure CheckCancelled;
     procedure SendCtrl(AJson: TJSONObject);
     function ReadCtrl(ATimeoutMS: Integer; out ACmd: string): TJSONObject;
     function SafeLocalPath(const ALocalDir, ARelPath: string): string;
@@ -49,6 +54,7 @@ type
   public
     constructor Create(const AHost: string; APort: Integer; const APassword: string);
     destructor Destroy; override;
+    procedure SetCancelHandler(AProc: TShareCancelProc; AData: Pointer);
     procedure Connect;
     procedure Quit;
     function List(const ARelPath: string; out ATruncated: Boolean): TShareEntryArray;
@@ -94,6 +100,18 @@ begin
   FIO.Free;
   FKey.Free;
   inherited;
+end;
+
+procedure TShareClient.SetCancelHandler(AProc: TShareCancelProc; AData: Pointer);
+begin
+  FCancelProc := AProc;
+  FCancelData := AData;
+end;
+
+procedure TShareClient.CheckCancelled;
+begin
+  if Assigned(FCancelProc) and FCancelProc(FCancelData) then
+    raise EShareCancelled.Create('用户已停止');
 end;
 
 procedure TShareClient.SendCtrl(AJson: TJSONObject);
@@ -287,7 +305,7 @@ var
   NonceBase, Plain: TBytes;
   Frame: TRecvFrame;
   FileSize, Done: Int64;
-  Ok: Boolean;
+  Ok, Created: Boolean;
   FS: TFileStream;
 begin
   Result := '';
@@ -324,13 +342,17 @@ begin
   end;
   NonceBase := BytesFromBase64(NonceB64);
 
+  Created := False;
+  try
   ForceDirectories(ExtractFilePath(LocalPath));
   FS := TFileStream.Create(LocalPath, fmCreate);
+  Created := True;
   try
     Done := 0;
     Ok := False;
     while True do
     begin
+      CheckCancelled;
       Frame := ReadFrame(FIO, 300000);
       Hdr := Frame.Header;
       if Hdr = nil then
@@ -345,6 +367,7 @@ begin
           if not FKey.DecryptChunk(Frame.Payload,
                JsonInt(Hdr, 'offset'), NonceBase, Plain) then
             raise EShareClientError.Create('AES-GCM 认证标签校验失败: ' + ARelPath);
+          CheckCancelled;
           if Length(Plain) > 0 then
             FS.WriteBuffer(Plain[0], Length(Plain));
           Inc(Done, Length(Plain));
@@ -376,6 +399,11 @@ begin
     raise EShareClientError.Create('SHA-256 整文件终验失败: ' + ARelPath);
   end;
   Result := LocalPath;
+  Created := False;
+  except
+    if Created then DeleteFile(PChar(LocalPath));
+    raise;
+  end;
 end;
 
 function TShareClient.UploadCore(const ARelPath, ALocalFile: string;
@@ -437,6 +465,7 @@ begin
     Done := 0;
     while FS.Position < FS.Size do
     begin
+      CheckCancelled;
       ToRead := ChunkSize;
       if FS.Position + ToRead > FS.Size then
         ToRead := Integer(FS.Size - FS.Position);

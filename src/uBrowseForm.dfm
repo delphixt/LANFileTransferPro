@@ -112,8 +112,10 @@ object frmBrowse: TfrmBrowse
     Anchors = [akLeft, akTop, akRight, akBottom]
     HideSelection = False
     Indent = 20
+    PopupMenu = pmBrowse
     ReadOnly = True
     RowSelect = True
+    StateImages = ilChecks
     TabOrder = 6
     OnClick = tvFilesClick
     OnDblClick = tvFilesDblClick
@@ -121,13 +123,29 @@ object frmBrowse: TfrmBrowse
     OnExpanding = tvFilesExpanding
     OnMouseDown = tvFilesMouseDown
   end
-  object pbProgress: TProgressBar
+  object pbProgress: TW11ProgressBar
     Left = 16
-    Top = 488
-    Width = 958
-    Height = 16
-    Anchors = [akLeft, akRight, akBottom]
-    TabOrder = 7
+    Top = 486
+    Width = 898
+    Height = 18
+    Anchors = [akLeft, akTop, akRight]
+    Max = 1000
+  end
+  object lblProgressPct: TLabel
+    Left = 922
+    Top = 486
+    Width = 52
+    Height = 18
+    Anchors = [akTop, akRight]
+    Alignment = taRightJustify
+    AutoSize = False
+    Caption = '0.0%'
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = [fsBold]
+    ParentFont = False
   end
   object lblStatus: TLabel
     Left = 16
@@ -189,6 +207,17 @@ object frmBrowse: TfrmBrowse
     TabOrder = 12
     OnClick = btnDeleteClick
   end
+  object btnStop: TButton
+    Left = 492
+    Top = 556
+    Width = 72
+    Height = 30
+    Anchors = [akLeft, akBottom]
+    Caption = '停止'
+    Enabled = False
+    TabOrder = 13
+    OnClick = btnStopClick
+  end
   object btnDownload: TButton
     Left = 760
     Top = 556
@@ -196,7 +225,7 @@ object frmBrowse: TfrmBrowse
     Height = 30
     Anchors = [akRight, akBottom]
     Caption = '接收所选'
-    TabOrder = 13
+    TabOrder = 14
     OnClick = btnDownloadClick
   end
   object btnDisconnect: TButton
@@ -206,7 +235,78 @@ object frmBrowse: TfrmBrowse
     Height = 30
     Anchors = [akRight, akBottom]
     Caption = '断开连接'
-    TabOrder = 14
+    TabOrder = 15
     OnClick = btnDisconnectClick
+  end
+  object ilChecks: TImageList
+    Width = 16
+    Height = 16
+    Left = 664
+    Top = 16
+  end
+  object pmBrowse: TPopupMenu
+    OnPopup = PopupMenuPopup
+    Left = 712
+    Top = 16
+    object miReceive: TMenuItem
+      Caption = '接收此文件/文件夹'
+      OnClick = miReceiveClick
+    end
+    object miDownloadChecked: TMenuItem
+      Caption = '接收所选（已勾选）'
+      OnClick = miDownloadCheckedClick
+    end
+    object miUpload: TMenuItem
+      Caption = '上传文件到此处...'
+      OnClick = miUploadClick
+    end
+    object miMkdir: TMenuItem
+      Caption = '新建文件夹...'
+      OnClick = miMkdirClick
+    end
+    object miRename: TMenuItem
+      Caption = '重命名...'
+      OnClick = miRenameClick
+    end
+    object miDelete: TMenuItem
+      Caption = '删除'
+      OnClick = miDeleteClick
+    end
+    object miSep1: TMenuItem
+      Caption = '-'
+    end
+    object miRefresh: TMenuItem
+      Caption = '刷新'
+      OnClick = miRefreshClick
+    end
+    object miSelectAll: TMenuItem
+      Caption = '全选'
+      OnClick = miSelectAllClick
+    end
+    object miUnselectAll: TMenuItem
+      Caption = '全不选'
+      OnClick = miUnselectAllClick
+    end
+    object miExpandAll: TMenuItem
+      Caption = '展开全部'
+      OnClick = miExpandAllClick
+    end
+    object miCollapseAll: TMenuItem
+      Caption = '折叠全部'
+      OnClick = miCollapseAllClick
+    end
+    object miSep2: TMenuItem
+      Caption = '-'
+    end
+    object miDisconnect: TMenuItem
+      Caption = '断开连接'
+      OnClick = miDisconnectClick
+    end
+  end
+  object dlgUpload: TOpenDialog
+    Title = '选择要上传到共享目录的文件'
+    Options = [ofHideReadOnly, ofFileMustExist, ofEnableSizing]
+    Left = 760
+    Top = 16
   end
 end

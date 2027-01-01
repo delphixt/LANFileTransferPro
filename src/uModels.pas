@@ -207,6 +207,9 @@ function GSendLock: TCriticalSection;
 function GSendItems: TSendItemList;
 function GRecvLock: TCriticalSection;
 function GRecvSessions: TRecvSessionList;
+{ 远端共享下载速率（供速度曲线与界面显示，独立于普通收发通道） }
+procedure SetShareSpeedBps(AValue: Double);
+function GetShareSpeedBps: Double;
 { 批次序号：每次启动发送任务递增，条目在开始发送时打上当前序号 }
 function GSendRunSeq: Int64;
 procedure NextSendRun;
@@ -227,6 +230,7 @@ procedure SaveSettings;
 { 工具函数 }
 function FormatBytes(const ASize: Int64): string;
 function FormatSpeed(const ABps: Double): string;
+function CommonDirPath(ATag: Integer): string;
 function ItemStateText(const AState: TItemState): string;
 function NewSessionId: string;
 function SafeFileName(const AName: string): string; // 防目录穿越清洗
@@ -315,6 +319,8 @@ var
   GSessionSeq: Integer = 0;
   GSessionLock: TCriticalSection = nil;
   GDirEnumLock: TCriticalSection = nil; { 目录枚举串行锁：规避 System.Masks 并发竞态 }
+  FShareSpeedLock: TCriticalSection = nil;
+  FShareSpeedBps: Double = 0;
 
 function GSendLock: TCriticalSection;
 begin
@@ -350,6 +356,34 @@ begin
   if FRecvSessions = nil then
     FRecvSessions := TRecvSessionList.Create(True);
   Result := FRecvSessions;
+end;
+
+
+function GShareSpeedLock: TCriticalSection;
+begin
+  if FShareSpeedLock = nil then FShareSpeedLock := TCriticalSection.Create;
+  Result := FShareSpeedLock;
+end;
+
+procedure SetShareSpeedBps(AValue: Double);
+begin
+  if AValue < 0 then AValue := 0;
+  GShareSpeedLock.Enter;
+  try
+    FShareSpeedBps := AValue;
+  finally
+    GShareSpeedLock.Leave;
+  end;
+end;
+
+function GetShareSpeedBps: Double;
+begin
+  GShareSpeedLock.Enter;
+  try
+    Result := FShareSpeedBps;
+  finally
+    GShareSpeedLock.Leave;
+  end;
 end;
 
 
@@ -739,6 +773,45 @@ begin
     Result := '-'
   else
     Result := FormatBytes(Round(ABps)) + '/s';
+end;
+
+function SHGetFolderPathCompat(hwnd: HWND; csidl: Integer; hToken: THandle;
+  dwFlags: DWORD; pszPath: PChar): Longint; stdcall;
+  external 'shell32.dll' name 'SHGetFolderPathA';
+
+{ 常用目录：1 桌面 2 我的文档 3 下载 4 程序目录 5 接收保存目录
+  6 日志目录 7 共享目录首项（供 InlineEdit 右键菜单与信息页使用） }
+function CommonDirPath(ATag: Integer): string;
+var
+  Buf: array[0..MAX_PATH] of Char;
+  Roots: TStringArray;
+
+  function GetFolder(ACsidl: Integer): string;
+  begin
+    Result := '';
+    FillChar(Buf, SizeOf(Buf), 0);
+    if SHGetFolderPathCompat(0, ACsidl, 0, 0, @Buf[0]) = 0 then
+      Result := Buf;
+  end;
+
+begin
+  Result := '';
+  case ATag of
+    1: Result := GetFolder($0010);                    // CSIDL_DESKTOPDIRECTORY
+    2: Result := GetFolder($0005);                    // CSIDL_PERSONAL
+    3: begin
+         Result := GetFolder($0028);                  // CSIDL_PROFILE
+         if Result <> '' then
+           Result := IncludeTrailingPathDelimiter(Result) + 'Downloads';
+       end;
+    4: Result := ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)));
+    5: Result := GSettings.SaveDir;
+    6: Result := GSettings.LogDir;
+    7: begin
+         Roots := ShareRootsArray;
+         if Length(Roots) > 0 then Result := Roots[0];
+       end;
+  end;
 end;
 
 function ItemStateText(const AState: TItemState): string;

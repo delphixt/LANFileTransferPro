@@ -1,22 +1,43 @@
 unit uFrameUi;
 
-{ 界面与完成提示框架
-  V0.9：设置页改为「左侧树状分支 + 右侧 Frame 框架」结构，
-  本 Frame 作为对应设置分支的页面容器（内容控件由主窗体在运行时装入）。 }
+{ 界面与完成提示设置框架（V0.9：设置页树分支 + Frame 架构）
+  控件全部在设计期 uFrameUi.dfm 中创建。 }
 
 interface
 
 uses
-  Windows, SysUtils, Classes, Graphics, Controls, Forms, Dialogs;
+  Windows, SysUtils, Classes, Graphics, Controls, Forms, Dialogs, StdCtrls,
+  W11Buttons, uModels;
 
 type
   TFrameUi = class(TFrame)
-  private
+    grpDonePrompt: TGroupBox;
+    rbPromptToast: TW11RadioButton;
+    rbPromptDialog: TW11RadioButton;
+    chkTaskbarProgress: TW11CheckBox;
   public
+    procedure LoadFromSettings;
+    procedure SaveToSettings;
   end;
 
 implementation
 
 {$R *.dfm}
+
+procedure TFrameUi.LoadFromSettings;
+begin
+  chkTaskbarProgress.Checked := GSettings.TaskbarProgress;
+  rbPromptToast.Checked := GSettings.DonePromptMode = 0;
+  rbPromptDialog.Checked := GSettings.DonePromptMode = 1;
+end;
+
+procedure TFrameUi.SaveToSettings;
+begin
+  GSettings.TaskbarProgress := chkTaskbarProgress.Checked;
+  if rbPromptDialog.Checked then
+    GSettings.DonePromptMode := 1
+  else
+    GSettings.DonePromptMode := 0;
+end;
 
 end.

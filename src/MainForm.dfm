@@ -1,20 +1,22 @@
 object MainForm: TMainForm
-  Left = 120
-  Top = 80
+  Left = 265
+  Top = 120
+  Width = 1016
+  Height = 680
   Hint = #23616#22495#32593#25991#20214#20256#36755#24037#20855#20027#31383#21475#65307#39029#31614#20381#27425#20026#21457#36865#31471#12289#25509#25910#31471#12289#36816#34892#26085#24535#12289#36895#24230#26354#32447#12289#35774#32622#12290
-  ClientHeight = 641
-  ClientWidth = 1000
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -12
   Font.Name = 'Microsoft YaHei UI'
   Font.Style = []
+  OldCreateOrder = True
   Position = poScreenCenter
   ShowHint = True
   OnCreate = FormCreate
   OnDestroy = FormDestroy
   OnShow = FormShow
+  PixelsPerInch = 96
   TextHeight = 17
   object pgcMain: TPageControl
     Left = 0
@@ -22,7 +24,7 @@ object MainForm: TMainForm
     Width = 1000
     Height = 620
     Hint = #20027#21151#33021#39029#31614#65306#21457#36865#31471#12289#25509#25910#31471#12289#36816#34892#26085#24535#12289#36895#24230#26354#32447#12289#35774#32622#65288#35774#32622#22266#23450#26368#21518#65289#12290
-    ActivePage = tsSend
+    ActivePage = tsRecv
     Align = alClient
     TabOrder = 0
     OnChange = pgcMainChange
@@ -62,14 +64,22 @@ object MainForm: TMainForm
           Hint = #25552#31034#65306#25302#25341#25991#20214'/'#25991#20214#22841#21040#31383#21475#21363#21487#28155#21152#65307#22833#36133#33258#21160#26029#28857#32493#20256#37325#35797#12290
           Caption = #25552#31034#65306#23558#25991#20214#25110#25991#20214#22841#25302#25341#21040#31383#21475#21363#21487#28155#21152#65307#21457#36865#22833#36133#33258#21160#26029#28857#32493#20256#37325#35797#65292#20063#21487#25163#21160#37325#35797'/'#36339#36807'/'#23548#20986#22833#36133#28165#21333#12290
         end
+        object lblCryptoHint: TLabel
+          Left = 424
+          Top = 12
+          Width = 144
+          Height = 17
+          Hint = #21152#23494#20256#36755#30001#35774#32622#39029#32479#19968#25511#21046#65292#21457#36865#31471#19981#20877#21333#29420#35774#32622#12290
+          Caption = #21152#23494#20256#36755#30001#35774#32622#39029#32479#19968#37197#32622
+        end
         object cbxTarget: TW11ComboBox
           Left = 128
           Top = 8
           Width = 172
           Height = 25
           Hint = #36755#20837#25110#36873#25321#25509#25910#31471' IP/'#20027#26426#21517#65307#21487#20174#21382#21490#35760#24405#36873#25321#12290
-          TabOrder = 0
           PlaceholderText = '192.168.1.100'
+          TabOrder = 0
         end
         object edtTargetPort: TW11TextBox
           Left = 360
@@ -80,14 +90,6 @@ object MainForm: TMainForm
           TabOrder = 1
           Text = '7878'
         end
-        object lblCryptoHint: TLabel
-          Left = 424
-          Top = 12
-          Width = 268
-          Height = 17
-          Hint = #21152#23494#20256#36755#30001#35774#32622#39029#32479#19968#25511#21046#65292#21457#36865#31471#19981#20877#21333#29420#35774#32622#12290
-          Caption = #21152#23494#20256#36755#30001#35774#32622#39029#32479#19968#37197#32622
-        end
         object btnSend: TW11Button
           Left = 700
           Top = 6
@@ -95,7 +97,7 @@ object MainForm: TMainForm
           Height = 27
           Hint = #24320#22987#21457#36865#24403#21069#38431#21015#65307#21457#36865#32447#31243#19982#25509#25910#26381#21153#30456#20114#29420#31435#12290
           Caption = #24320#22987#21457#36865
-          TabOrder = 5
+          TabOrder = 2
           OnClick = btnSendClick
         end
         object btnStop: TW11Button
@@ -105,7 +107,7 @@ object MainForm: TMainForm
           Height = 27
           Hint = #20572#27490#21457#36865#65307#24050#21457#36865#37096#20998#20445#30041#26029#28857#65292#19979#27425#21487#32493#20256#12290
           Caption = #20572#27490
-          TabOrder = 6
+          TabOrder = 3
           OnClick = btnStopClick
         end
         object btnShareSettings: TW11Button
@@ -115,7 +117,7 @@ object MainForm: TMainForm
           Height = 27
           Hint = #35774#32622#26412#26426#21482#35835#20849#20139#30446#24405#12289#35775#38382#21475#20196#19982#31471#21475#12290
           Caption = #20849#20139#35774#32622'...'
-          TabOrder = 7
+          TabOrder = 4
           OnClick = miShareSettingsClick
         end
       end
@@ -199,27 +201,25 @@ object MainForm: TMainForm
           OnClick = btnExportFailedClick
         end
         object pgbSend: TW11ProgressBar
-          Left = 690
+          Left = 680
           Top = 6
-          Width = 292
+          Width = 252
           Height = 18
           Max = 1000
-          object lblSendPct: TLabel
-            Left = 116
-            Top = 0
-            Width = 60
-            Height = 18
-            Alignment = taCenter
-            AutoSize = False
-            Caption = '0%'
-            Font.Charset = DEFAULT_CHARSET
-            Font.Color = clWindowText
-            Font.Height = -12
-            Font.Name = 'Microsoft YaHei UI'
-            Font.Style = [fsBold]
-            ParentFont = False
-            Transparent = True
-          end
+        end
+        object lblSendPct: TLabel
+          Left = 938
+          Top = 6
+          Width = 48
+          Height = 18
+          AutoSize = False
+          Caption = '0.0%'
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = [fsBold]
+          ParentFont = False
         end
       end
       object pnlSendBody: TPanel
@@ -304,18 +304,8 @@ object MainForm: TMainForm
           Height = 17
           Hint = #24320#21551'/'#20851#38381#20869#32622' TCP '#25509#25910#26381#21153#65307#21457#36865#19982#25509#25910#21487#21516#26102#36827#34892#12290
           Caption = #21551#29992#25509#25910#26381#21153
-          Checked = False
-          State = cbUnchecked
           TabOrder = 0
           OnClick = chkEnableRecvClick
-        end
-        object edtSaveDir: TW11TextBox
-          Left = 244
-          Top = 8
-          Width = 490
-          Height = 25
-          Hint = #25509#25910#25991#20214#20445#23384#26681#30446#24405#65307#30456#23545#36335#24452#20250#20445#30041#21457#36865#31471#30446#24405#32467#26500#12290
-          TabOrder = 1
         end
         object btnChooseDir: TW11Button
           Left = 744
@@ -334,33 +324,30 @@ object MainForm: TMainForm
           Height = 17
           Hint = #24320#21551'/'#20851#38381#27983#35272#22120#32593#39029#19978#20256'/'#19979#36733#26381#21153#12290
           Caption = #21551#29992#32593#39029#31471#65288#27983#35272#22120#65289
-          Checked = False
-          State = cbUnchecked
           TabOrder = 3
           OnClick = chkEnableWebClick
         end
         object pgbRecv: TW11ProgressBar
           Left = 12
           Top = 69
-          Width = 960
+          Width = 912
           Height = 18
           Max = 1000
-          object lblRecvPct: TLabel
-            Left = 450
-            Top = 0
-            Width = 60
-            Height = 18
-            Alignment = taCenter
-            AutoSize = False
-            Caption = '0%'
-            Font.Charset = DEFAULT_CHARSET
-            Font.Color = clWindowText
-            Font.Height = -12
-            Font.Name = 'Microsoft YaHei UI'
-            Font.Style = [fsBold]
-            ParentFont = False
-            Transparent = True
-          end
+        end
+        object lblRecvPct: TLabel
+          Left = 930
+          Top = 69
+          Width = 54
+          Height = 18
+          Alignment = taRightJustify
+          AutoSize = False
+          Caption = '0.0%'
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = [fsBold]
+          ParentFont = False
         end
         object btnBrowseShare: TW11Button
           Left = 800
@@ -371,6 +358,16 @@ object MainForm: TMainForm
           Caption = #27983#35272#36828#31471#20849#20139'...'
           TabOrder = 5
           OnClick = miBrowseShareClick
+        end
+        object inlndtSaveDir: TInlineEdit
+          Left = 232
+          Top = 8
+          Width = 496
+          Height = 24
+          Hint = #25509#25910#25991#20214#20445#23384#26681#30446#24405#65307#30456#23545#36335#24452#20250#20445#30041#21457#36865#31471#30446#24405#32467#26500#12290
+          TabOrder = 6
+          TabStop = True
+          OnLabelContext = inlndtSaveDirLabelContext
         end
       end
       object lvRecv: TListView
@@ -451,8 +448,8 @@ object MainForm: TMainForm
       end
     end
     object tsShare: TTabSheet
-      Hint = '远端共享：接收端连接共享方后浏览目录、勾选并接收文件（上传/新建/删除按共享方授权），会话活动详细记录在运行日志。'
-      Caption = '远端共享'
+      Hint = #36828#31471#20849#20139#65306#25509#25910#31471#36830#25509#20849#20139#26041#21518#27983#35272#30446#24405#12289#21246#36873#24182#25509#25910#25991#20214#65288#19978#20256'/'#26032#24314'/'#21024#38500#25353#20849#20139#26041#25480#26435#65289#65292#20250#35805#27963#21160#35814#32454#35760#24405#22312#36816#34892#26085#24535#12290
+      Caption = #36828#31471#20849#20139
       object pnlShareBrowse: TPanel
         Left = 0
         Top = 0
@@ -478,7 +475,7 @@ object MainForm: TMainForm
         object lblLogHint: TLabel
           Left = 130
           Top = 12
-          Width = 597
+          Width = 604
           Height = 17
           Hint = #26085#24535#25552#31034#65306#21487#21491#38190#22797#21046#21333#34892#25110#20840#37096#65307#26085#24535#21516#26102#20889#20837' CSV'#12290
           Caption = #35814#32454#26085#24535#65288'CSV'#65292#21547#26102#38388'/'#21704#24076'/'#21152#23494'/'#21327#35758'/'#20250#35805'/'#36335#24452'/'#36895#24230#31561'15'#23383#27573#65289#25353#22825#23384#20110#26085#24535#30446#24405#65292#27492#22788#20165#23637#31034#26368#36817'200'#26465#12290
@@ -586,11 +583,17 @@ object MainForm: TMainForm
     object tsSettings: TTabSheet
       Hint = #35774#32622#39029#65288#22266#23450#25918#22312#26368#21518#65289#65306#32593#32476#31471#21475#12289#20256#36755#21442#25968#12289#23433#20840#12289#24102#23485#38480#21046#12289#20851#20110#12290
       Caption = #35774#32622
+      object splSettings: TSplitter
+        Left = 200
+        Top = 0
+        Width = 5
+        Height = 588
+      end
       object pnlSettingsNav: TPanel
         Left = 0
         Top = 0
         Width = 200
-        Height = 599
+        Height = 588
         Align = alLeft
         BevelOuter = bvNone
         TabOrder = 1
@@ -598,27 +601,19 @@ object MainForm: TMainForm
           Left = 0
           Top = 0
           Width = 200
-          Height = 599
+          Height = 588
           Align = alClient
-          Indent = 18
+          Indent = 19
           ReadOnly = True
           TabOrder = 0
           OnChange = tvSettingsChange
         end
       end
-      object splSettings: TSplitter
-        Left = 200
-        Top = 0
-        Width = 5
-        Height = 599
-        Cursor = crHSplit
-        Align = alLeft
-      end
       object pnlSettingsHost: TPanel
         Left = 205
         Top = 0
         Width = 787
-        Height = 599
+        Height = 588
         Align = alClient
         BevelOuter = bvNone
         TabOrder = 2
@@ -630,6 +625,26 @@ object MainForm: TMainForm
           Align = alBottom
           BevelOuter = bvNone
           TabOrder = 0
+          object btnSaveSettings: TW11Button
+            Left = 96
+            Top = 8
+            Width = 120
+            Height = 30
+            Hint = #20445#23384#24403#21069#35774#32622#21040#37197#32622#25991#20214#12290
+            Caption = #20445#23384#35774#32622#24182#29983#25928
+            TabOrder = 0
+            OnClick = btnSaveSettingsClick
+          end
+          object btnExitApp: TW11Button
+            Left = 224
+            Top = 8
+            Width = 120
+            Height = 30
+            Hint = #36864#20986#31243#24207#65307#33509#26377#20219#21153#36816#34892#20250#20808#30830#35748#12290
+            Caption = #36864#20986#31243#24207
+            TabOrder = 1
+            OnClick = btnExitAppClick
+          end
         end
         object pnlSettingsPage: TPanel
           Left = 0
@@ -639,764 +654,75 @@ object MainForm: TMainForm
           Align = alClient
           BevelOuter = bvNone
           TabOrder = 1
-        end
-      end
-      object pgcSettings: TPageControl
-        Left = 0
-        Top = 0
-        Width = 992
-        Height = 599
-        ActivePage = tsSettingsGeneral
-        Align = alClient
-        Visible = False
-        TabOrder = 0
-        object tsSettingsGeneral: TTabSheet
-          Caption = '常规设置'
-          object grpNet: TGroupBox
-            Left = 8
-            Top = 8
-            Width = 470
-            Height = 90
-            Hint = #32593#32476#31471#21475#35774#32622#12290
-            Caption = #32593#32476#31471#21475
-            TabOrder = 0
-            object lblTcpPort: TLabel
-              Left = 16
-              Top = 32
-              Width = 84
-              Height = 17
-              Hint = 'TCP '#25509#25910#31471#21475#65307#20462#25913#21518#38656#37325#21551#25509#25910#26381#21153#12290
-              Caption = #25509#25910#26381#21153#31471#21475#65306
-            end
-            object lblWebPort: TLabel
-              Left = 250
-              Top = 32
-              Width = 72
-              Height = 17
-              Hint = #32593#39029#31471' HTTP '#31471#21475#65307#40664#35748' 8090'#12290
-              Caption = #32593#39029#31471#31471#21475#65306
-            end
-            object edtTcpPort: TW11TextBox
-              Left = 132
-              Top = 28
-              Width = 70
-              Height = 25
-              Hint = 'TCP '#25509#25910#31471#21475#21495#12290
-              TabOrder = 0
-              Text = '7878'
-            end
-            object edtWebPort: TW11TextBox
-              Left = 342
-              Top = 28
-              Width = 70
-              Height = 25
-              Hint = #32593#39029#31471' HTTP '#31471#21475#21495#12290
-              TabOrder = 1
-              Text = '8090'
-            end
+          object FFrameNet: TFrameNet
+            Left = 0
+            Top = 0
+            Width = 787
+            Height = 553
+            Align = alClient
+            Color = clBtnFace
+            ParentColor = False
+            Visible = False
           end
-          object grpTransfer: TGroupBox
-            Left = 8
-            Top = 104
-            Width = 470
-            Height = 90
-            Hint = #20256#36755#21442#25968#35774#32622#12290
-            Caption = #20256#36755#21442#25968
-            TabOrder = 1
-            object lblChunkSize: TLabel
-              Left = 16
-              Top = 32
-              Width = 100
-              Height = 17
-              Hint = #25968#25454#20998#22359#22823#23567#65288#23383#33410#65289#12290
-              Caption = #20998#22359#22823#23567#65288'KB'#65289#65306
-            end
-            object lblRetryCount: TLabel
-              Left = 250
-              Top = 32
-              Width = 60
-              Height = 17
-              Hint = #22833#36133#33258#21160#37325#35797#27425#25968#12290
-              Caption = #33258#21160#37325#35797#65306
-            end
-            object lblChunkHint: TLabel
-              Left = 16
-              Top = 56
-              Width = 385
-              Height = 17
-              Hint = #20998#22359#19982#37325#35797#35828#26126#12290
-              Caption = #27599#22359' 1024 KB'#65307#22359#36234#22823#21534#21520#36234#39640#12289#20869#23384#19982#37325#20256#20195#20215#36234#22823#65288'64KB-32MB'#65289
-            end
-            object edtChunkSize: TW11TextBox
-              Left = 132
-              Top = 28
-              Width = 70
-              Height = 25
-              Hint = #27599#20010' DATA '#24103#30340#20998#22359#23383#33410#25968#65307#36234#22823#21534#21520#36234#39640#20294#20869#23384#21344#29992#22686#21152#12290
-              TabOrder = 0
-              Text = '1024'
-            end
-            object edtRetryCount: TW11TextBox
-              Left = 342
-              Top = 28
-              Width = 70
-              Height = 25
-              Hint = #22833#36133#21518#33258#21160#37325#35797#27425#25968#65307#37197#21512#26029#28857#32493#20256#12290
-              TabOrder = 1
-              Text = '2'
-            end
+          object FFrameBandwidth: TFrameBandwidth
+            Left = 0
+            Top = 0
+            Width = 787
+            Height = 553
+            Align = alClient
+            Color = clBtnFace
+            ParentColor = False
+            Visible = False
           end
-          object grpSecurity: TGroupBox
-            Left = 8
-            Top = 200
-            Width = 470
-            Height = 90
-            Hint = #23433#20840#35774#32622#12290
-            Caption = #23433#20840#35774#32622
-            TabOrder = 2
-            object lblPasswordDefault: TLabel
-              Left = 16
-              Top = 56
-              Width = 96
-              Height = 17
-              Hint = #40664#35748#21152#23494#23494#30721#12290
-              Caption = #20256#36755#23494#30721#65288#21152#23494#65289
-            end
-            object btnSetShowPwd: TW11Button
-              Left = 418
-              Top = 51
-              Width = 23
-              Height = 22
-              Hint = #28857#20987#26174#31034'/'#38544#34255#23494#30721#12290
-              Caption = 'V'
-              OnClick = btnSetShowPwdClick
-            end
-            object chkCryptoDefault: TW11CheckBox
-              Left = 16
-              Top = 28
-              Width = 220
-              Height = 17
-              Hint = #40664#35748#21551#29992#21152#23494#20256#36755#12290
-              Caption = #40664#35748#21551#29992#21152#23494#20256#36755
-              TabOrder = 0
-              OnClick = chkCryptoDefaultClick
-            end
-            object edtPasswordDefault: TEdit
-              Left = 132
-              Top = 52
-              Width = 280
-              Height = 25
-              Hint = #40664#35748#21152#23494#23494#30721#65307#20004#31471#38656#19968#33268#12290
-              PasswordChar = '*'
-              TabOrder = 1
-            end
+          object FFrameSecurity: TFrameSecurity
+            Left = 0
+            Top = 0
+            Width = 787
+            Height = 553
+            Align = alClient
+            Color = clBtnFace
+            ParentColor = False
+            Visible = False
           end
-          object grpBandwidth: TGroupBox
-            Left = 488
-            Top = 8
-            Width = 470
-            Height = 138
-            Hint = #24102#23485#38480#21046#35774#32622#12290
-            Caption = #24102#23485#38480#21046#65288'0 '#25110#30041#31354' = '#19981#38480#36895#65289
-            TabOrder = 6
-            object lblSendLimit: TLabel
-              Left = 142
-              Top = 30
-              Width = 111
-              Height = 17
-              Hint = #21457#36865#38480#36895#65288'KB/s'#65289#12290
-              Caption = #21457#36865#19978#38480#65288'KB/s'#65289#65306
-            end
-            object lblRecvLimit: TLabel
-              Left = 142
-              Top = 60
-              Width = 111
-              Height = 17
-              Hint = #25509#25910#38480#36895#65288'KB/s'#65289#12290
-              Caption = #25509#25910#19978#38480#65288'KB/s'#65289#65306
-            end
-            object lblBandwidthHint: TLabel
-              Left = 16
-              Top = 92
-              Width = 440
-              Height = 34
-              Hint = #38480#36895#35828#26126#65306#21482#24433#21709#26412#26426#65292#19981#24433#21709#23545#31471#12290
-              AutoSize = False
-              Caption = #21457#36865#31471#19982#25509#25910#31471#21508#33258#29420#31435#38480#36895#65307#22635' 0 '#34920#31034#19981#38480#36895#12290#38480#36895#20250#25289#38271#20256#36755#26102#38388#65292#20294#21487#36991#20813#21344#28385#25972#26465#38142#36335#24433#21709' FTP '#31561#20854#20182#36719#20214#12290
-              WordWrap = True
-            end
-            object chkLimitSend: TW11CheckBox
-              Left = 16
-              Top = 28
-              Width = 120
-              Height = 17
-              Hint = #38480#21046#21457#36865#36895#29575#12290
-              Caption = #38480#21046#21457#36865#36895#24230
-              TabOrder = 0
-              OnClick = chkLimitClick
-            end
-            object edtSendLimit: TW11TextBox
-              Left = 268
-              Top = 26
-              Width = 70
-              Height = 25
-              Hint = #21457#36865#38480#36895#20540#65292#21333#20301' KB/s'#65307'0 '#34920#31034#19981#38480#12290
-              TabOrder = 1
-              Text = '0'
-            end
-            object chkLimitRecv: TW11CheckBox
-              Left = 16
-              Top = 58
-              Width = 120
-              Height = 17
-              Hint = #38480#21046#25509#25910#36895#29575#12290
-              Caption = #38480#21046#25509#25910#36895#24230
-              TabOrder = 2
-              OnClick = chkLimitClick
-            end
-            object edtRecvLimit: TW11TextBox
-              Left = 268
-              Top = 56
-              Width = 70
-              Height = 25
-              Hint = #25509#25910#38480#36895#20540#65292#21333#20301' KB/s'#65307'0 '#34920#31034#19981#38480#12290
-              TabOrder = 3
-              Text = '0'
-            end
+          object FFrameUi: TFrameUi
+            Left = 0
+            Top = 0
+            Width = 787
+            Height = 553
+            Align = alClient
+            Color = clBtnFace
+            ParentColor = False
+            Visible = False
           end
-          object grpAbout: TGroupBox
-            Left = 8
-            Top = 296
-            Width = 470
-            Height = 220
-            Hint = #29256#26412#19982#25216#26415#35828#26126
-            Caption = #20851#20110
-            TabOrder = 3
-            object lblAboutName: TLabel
-              Left = 16
-              Top = 24
-              Width = 438
-              Height = 26
-              AutoSize = False
-              Font.Charset = DEFAULT_CHARSET
-              Font.Color = 14662926
-              Font.Height = -18
-              Font.Name = 'Microsoft YaHei UI'
-              Font.Style = [fsBold]
-              ParentFont = False
-            end
-            object lblAboutLine1: TLabel
-              Left = 16
-              Top = 56
-              Width = 438
-              Height = 34
-              AutoSize = False
-              Caption = '点对点传输文件/文件夹：AES-256-GCM 加密、断点续传、SHA-256 校验'
-              WordWrap = True
-            end
-            object lblAboutLine2: TLabel
-              Left = 16
-              Top = 96
-              Width = 438
-              Height = 34
-              AutoSize = False
-              Caption = '协议 LANTCP v1.0 over TCP（Indy）；共享会话支持多目录/重命名/递归删除；设置页树状分支 + Frame'
-              WordWrap = True
-            end
-            object lblAboutAuthor: TLabel
-              Left = 16
-              Top = 138
-              Width = 438
-              Height = 20
-              AutoSize = False
-              Caption = #20316#32773#65306#23547#26376
-            end
-            object lblAboutSource: TLabel
-              Left = 16
-              Top = 162
-              Width = 438
-              Height = 20
-              AutoSize = False
-              Caption = '源码地址：github.com/delphixt/LANFileTransferPro'
-            end
-            object btnHelpDoc2: TW11Button
-              Left = 16
-              Top = 188
-              Width = 130
-              Height = 26
-              Hint = #25171#24320#24110#21161#25991#26723
-              Caption = #25171#24320#24110#21161#25991#26723
-              TabOrder = 0
-              OnClick = miHelpDocClick
-            end
+          object FFrameShare: TFrameShare
+            Left = 0
+            Top = 0
+            Width = 787
+            Height = 553
+            Align = alClient
+            Color = clBtnFace
+            ParentColor = False
+            Visible = False
           end
-          object btnSaveSettings: TW11Button
-            Left = 96
-            Top = 532
-            Width = 120
-            Height = 30
-            Hint = #20445#23384#24403#21069#35774#32622#21040#37197#32622#25991#20214#12290
-            Caption = #20445#23384#35774#32622#24182#29983#25928
-            TabOrder = 4
-            OnClick = btnSaveSettingsClick
+          object FFrameInfo: TFrameInfo
+            Left = 0
+            Top = 0
+            Width = 787
+            Height = 553
+            Align = alClient
+            Color = clBtnFace
+            ParentColor = False
+            Visible = False
           end
-          object btnExitApp: TW11Button
-            Left = 224
-            Top = 532
-            Width = 120
-            Height = 30
-            Hint = #36864#20986#31243#24207#65307#33509#26377#20219#21153#36816#34892#20250#20808#30830#35748#12290
-            Caption = #36864#20986#31243#24207
-            TabOrder = 5
-            OnClick = btnExitAppClick
-          end
-          object grpInfo: TGroupBox
-            Left = 488
-            Top = 152
-            Width = 470
-            Height = 401
-            Hint = 
-              #26412#26426#20449#24687#13#10#21151#33021#65306#35745#31639#26426#21517#12289#25805#20316#31995#32479#12289#24403#21069#29992#25143#12289#22788#29702#22120#12289#29289#29702#20869#23384#12289#26412#26426' IP'#12289'MAC '#22320#22336#12289#23376#32593#25513#30721#12289#40664#35748#32593#20851#12289#30417#21548#31471#21475#12289#32593#39029#22320 +
-              #22336#65307#20840#37096#21482#35835#65292#21487#21333#20987#36873#20013#21518' Ctrl+C '#22797#21046
-            Caption = #26412#26426#20449#24687#65288#21482#35835#21487#22797#21046#65307#24748#20572#26597#30475#35814#24773#19982#24403#21069#20540#65289
-            TabOrder = 7
-            object lblHostNameCap: TLabel
-              Left = 12
-              Top = 24
-              Width = 60
-              Height = 17
-              Hint = #35745#31639#26426#21517#13#10#21151#33021#65306#26412#26426#22312#32593#32476#20013#30340#26631#35782#21517#31216#65292#25509#25910#31471#21487#29992#23427#23450#20301#26412#26426
-              Caption = #35745#31639#26426#21517#65306
-            end
-            object lblOSCap: TLabel
-              Left = 12
-              Top = 54
-              Width = 60
-              Height = 17
-              Hint = #25805#20316#31995#32479#13#10#21151#33021#65306#26412#26426' Windows '#29256#26412#12289#20869#37096#29256#26412#21495#19982#31995#32479#26550#26500
-              Caption = #25805#20316#31995#32479#65306
-            end
-            object lblUserCap: TLabel
-              Left = 12
-              Top = 84
-              Width = 60
-              Height = 17
-              Hint = #24403#21069#29992#25143#13#10#21151#33021#65306#24403#21069#30331#24405' Windows '#30340#36134#25143#21517#31216
-              Caption = #24403#21069#29992#25143#65306
-            end
-            object lblCPUCap: TLabel
-              Left = 12
-              Top = 114
-              Width = 48
-              Height = 17
-              Hint = #22788#29702#22120#13#10#21151#33021#65306'CPU '#22411#21495#19982#26680#24515#25968#37327#65307#21516#22411#21495#22810#26680#24050#21512#24182#65292#23637#24320#19979#25289#26597#30475#20840#37096
-              Caption = #22788#29702#22120#65306
-            end
-            object lblMemCap: TLabel
-              Left = 12
-              Top = 144
-              Width = 60
-              Height = 17
-              Hint = #29289#29702#20869#23384#13#10#21151#33021#65306#26412#26426#24050#23433#35013#20869#23384#65288'RAM'#65289#24635#23481#37327
-              Caption = #29289#29702#20869#23384#65306
-            end
-            object lblIPCap: TLabel
-              Left = 12
-              Top = 174
-              Width = 51
-              Height = 17
-              Hint = #26412#26426' IP'#13#10#21151#33021#65306#25152#26377#27963#21160#32593#21345#30340' IPv4 '#22320#22336#65307#22810#32593#21345#23637#24320#19979#25289#26597#30475#20840#37096
-              Caption = #26412#26426' IP'#65306
-              OnDblClick = lblIPCapDblClick
-            end
-            object lblMACCap: TLabel
-              Left = 12
-              Top = 204
-              Width = 68
-              Height = 17
-              Hint = 'MAC '#22320#22336#13#10#21151#33021#65306#21508#32593#21345#30340#29289#29702#30828#20214#22320#22336#65307#22810#32593#21345#23637#24320#19979#25289#26597#30475#20840#37096
-              Caption = 'MAC '#22320#22336#65306
-            end
-            object lblMaskCap: TLabel
-              Left = 12
-              Top = 234
-              Width = 60
-              Height = 17
-              Hint = #23376#32593#25513#30721#13#10#21151#33021#65306#21508#32593#21345' IPv4 '#22320#22336#23545#24212#30340#23376#32593#25513#30721
-              Caption = #23376#32593#25513#30721#65306
-            end
-            object lblGatewayCap: TLabel
-              Left = 12
-              Top = 264
-              Width = 60
-              Height = 17
-              Hint = #40664#35748#32593#20851#13#10#21151#33021#65306#21508#32593#21345#37197#32622#30340#40664#35748#32593#20851#22320#22336
-              Caption = #40664#35748#32593#20851#65306
-            end
-            object lblListenCap: TLabel
-              Left = 12
-              Top = 294
-              Width = 60
-              Height = 17
-              Hint = #30417#21548#31471#21475#13#10#21151#33021#65306#25509#25910#26381#21153' TCP '#31471#21475#19982#32593#39029#26725#25509' HTTP '#31471#21475
-              Caption = #30417#21548#31471#21475#65306
-            end
-            object lblWebUrlCap: TLabel
-              Left = 12
-              Top = 324
-              Width = 60
-              Height = 17
-              Hint = #32593#39029#22320#22336#13#10#21151#33021#65306#27983#35272#22120#25171#24320#27492#22320#22336#21487#35775#38382#32593#39029#31471#65288#38656#21551#29992#32593#39029#26725#25509#65289
-              Caption = #32593#39029#22320#22336#65306
-            end
-            object edtHostName: TW11TextBox
-              Left = 108
-              Top = 21
-              Width = 350
-              Height = 25
-              Hint = #35745#31639#26426#21517#13#10#21151#33021#65306#26412#26426#22312#32593#32476#20013#30340#26631#35782#21517#31216#65292#25509#25910#31471#21487#29992#23427#23450#20301#26412#26426
-              ReadOnly = True
-              TabOrder = 0
-              OnMouseDown = edtInfoMouseDown
-            end
-            object edtOS: TW11TextBox
-              Left = 108
-              Top = 51
-              Width = 350
-              Height = 25
-              Hint = #25805#20316#31995#32479#13#10#21151#33021#65306#26412#26426' Windows '#29256#26412#12289#20869#37096#29256#26412#21495#19982#31995#32479#26550#26500
-              ReadOnly = True
-              TabOrder = 1
-              OnMouseDown = edtInfoMouseDown
-            end
-            object edtUser: TW11TextBox
-              Left = 108
-              Top = 81
-              Width = 350
-              Height = 25
-              Hint = #24403#21069#29992#25143#13#10#21151#33021#65306#24403#21069#30331#24405' Windows '#30340#36134#25143#21517#31216
-              ReadOnly = True
-              TabOrder = 2
-              OnMouseDown = edtInfoMouseDown
-            end
-            object cbxCPU: TW11ComboBox
-              Left = 108
-              Top = 111
-              Width = 350
-              Height = 25
-              Hint = #22788#29702#22120#13#10#21151#33021#65306'CPU '#22411#21495#19982#26680#24515#25968#37327#65307#21516#22411#21495#22810#26680#24050#21512#24182#65292#23637#24320#19979#25289#26597#30475#20840#37096
-              DropDownCount = 12
-              PopupMenu = pmInfoCopy
-              TabOrder = 3
-              OnKeyDown = cbxInfoKeyDown
-              OnMouseDown = edtInfoMouseDown
-            end
-            object edtMem: TW11TextBox
-              Left = 108
-              Top = 141
-              Width = 350
-              Height = 25
-              Hint = #29289#29702#20869#23384#13#10#21151#33021#65306#26412#26426#24050#23433#35013#20869#23384#65288'RAM'#65289#24635#23481#37327
-              ReadOnly = True
-              TabOrder = 4
-              OnMouseDown = edtInfoMouseDown
-            end
-            object cbxIP: TW11ComboBox
-              Left = 108
-              Top = 171
-              Width = 350
-              Height = 25
-              Hint = #26412#26426' IP'#13#10#21151#33021#65306#25152#26377#27963#21160#32593#21345#30340' IPv4 '#22320#22336#65307#22810#32593#21345#23637#24320#19979#25289#26597#30475#20840#37096
-              DropDownCount = 12
-              PopupMenu = pmInfoCopy
-              TabOrder = 5
-              OnKeyDown = cbxInfoKeyDown
-              OnMouseDown = edtInfoMouseDown
-            end
-            object cbxMAC: TW11ComboBox
-              Left = 108
-              Top = 201
-              Width = 350
-              Height = 25
-              Hint = 'MAC '#22320#22336#13#10#21151#33021#65306#21508#32593#21345#30340#29289#29702#30828#20214#22320#22336#65307#22810#32593#21345#23637#24320#19979#25289#26597#30475#20840#37096
-              DropDownCount = 12
-              PopupMenu = pmInfoCopy
-              TabOrder = 6
-              OnKeyDown = cbxInfoKeyDown
-              OnMouseDown = edtInfoMouseDown
-            end
-            object cbxMask: TW11ComboBox
-              Left = 108
-              Top = 231
-              Width = 350
-              Height = 25
-              Hint = #23376#32593#25513#30721#13#10#21151#33021#65306#21508#32593#21345' IPv4 '#22320#22336#23545#24212#30340#23376#32593#25513#30721
-              DropDownCount = 12
-              PopupMenu = pmInfoCopy
-              TabOrder = 7
-              OnKeyDown = cbxInfoKeyDown
-              OnMouseDown = edtInfoMouseDown
-            end
-            object cbxGateway: TW11ComboBox
-              Left = 108
-              Top = 261
-              Width = 350
-              Height = 25
-              Hint = #40664#35748#32593#20851#13#10#21151#33021#65306#21508#32593#21345#37197#32622#30340#40664#35748#32593#20851#22320#22336
-              DropDownCount = 12
-              PopupMenu = pmInfoCopy
-              TabOrder = 8
-              OnKeyDown = cbxInfoKeyDown
-              OnMouseDown = edtInfoMouseDown
-            end
-            object edtListen: TW11TextBox
-              Left = 108
-              Top = 291
-              Width = 350
-              Height = 25
-              Hint = #30417#21548#31471#21475#13#10#21151#33021#65306#25509#25910#26381#21153' TCP '#31471#21475#19982#32593#39029#26725#25509' HTTP '#31471#21475
-              ReadOnly = True
-              TabOrder = 9
-              OnMouseDown = edtInfoMouseDown
-            end
-            object edtWebUrl: TInlineEdit
-              Left = 108
-              Top = 321
-              Width = 350
-              Height = 25
-              Hint = #32593#39029#22320#22336#13#10#21151#33021#65306#27983#35272#22120#25171#24320#27492#22320#22336#21487#35775#38382#32593#39029#31471#65288#38656#21551#29992#32593#39029#26725#25509#65289
-              TabOrder = 10
-              OnClick = edtInfoClick
-              OnLabelContext = edtWebUrlLabelContext
-            end
-            object btnCopyAllInfo: TW11Button
-              Left = 276
-              Top = 360
-              Width = 180
-              Height = 26
-              Hint = #22797#21046#20840#37096#26412#26426#20449#24687#13#10#21151#33021#65306#19968#38190#22797#21046#20840#37096' 11 '#39033#21040#21098#36148#26495#65292#21253#21547#25152#26377#32593#21345#19982' CPU '#30340#27599#19968#39033#20540
-              Caption = #22797#21046#20840#37096#26412#26426#20449#24687
-              TabOrder = 11
-              OnClick = btnCopyAllInfoClick
-            end
-          end
-          object chkTaskbarProgress: TW11CheckBox
-            Left = 488
-            Top = 560
-            Width = 460
-            Height = 22
-            Hint = #24320#21551#21518#32#87#105#110#100#111#119#115#32#20219#21153#26639#22270#26631#19978#26174#31034#21457#36865#47#25509#25910#24635#36827#24230#65307#20851#38381#21017#19981#26174#31034#12290
-            Caption = #22312#20219#21153#26639#22270#26631#26174#31034#20256#36755#36827#24230
-            TabOrder = 12
-          end
-          object grpDonePrompt: TGroupBox
-            Left = 488
-            Top = 505
-            Width = 460
-            Height = 52
-            Caption = #23436#25104#20219#21153#25552#31034
-            TabOrder = 13
-            object rbPromptToast: TW11RadioButton
-              Left = 14
-              Top = 22
-              Width = 210
-              Height = 22
-              Hint = #84#111#97#115#116#32#36731#25552#31034#65288#28857#20987#25110#25353#32#69#115#99#32#20851#38381#65289#65306#38750#24120#39547#65292#24517#39045#28857#20987#25110#25353#32#69#115#99#32#25165#20851#38381#12290
-              Caption = #84#111#97#115#116#32#36731#25552#31034
-              Checked = True
-              TabOrder = 0
-            end
-            object rbPromptDialog: TW11RadioButton
-              Left = 232
-              Top = 22
-              Width = 215
-              Height = 22
-              Hint = #24377#31383#25552#31034#65288#77#101#115#115#97#103#101#66#111#120#65289#65306#38656#25163#21160#28857#20987#30830#23450#20851#38381#12290
-              Caption = #24377#31383#25552#31034
-              TabOrder = 1
-            end
-          end
-        end
-        object tsSettingsShare: TTabSheet
-          Caption = '共享会话'
-          object grpShareSession: TGroupBox
-            Left = 12
-            Top = 12
-            Width = 758
-            Height = 372
-            Caption = '共享会话（接收端连接本端后按下列权限浏览与传输）'
-            TabOrder = 0
-            object chkShareEnabled: TW11CheckBox
-              Left = 16
-              Top = 24
-              Width = 700
-              Height = 17
-              Hint = '开启/关闭共享会话服务（接收端主动连接本端共享端口，口令认证 + 多目录白名单）'
-              Caption = '启用共享会话服务'
-              Checked = False
-              State = cbUnchecked
-              TabOrder = 0
-            end
-            object lblSharePort: TLabel
-              Left = 16
-              Top = 58
-              Width = 96
-              Height = 17
-              Caption = '监听端口：'
-            end
-            object edtSharePort: TW11TextBox
-              Left = 130
-              Top = 54
-              Width = 90
-              Height = 25
-              Hint = '共享会话 TCP 监听端口，默认 7879；不能与接收端口或网页端口相同'
-              TabOrder = 1
-              Text = '7879'
-            end
-            object lblShareRoot: TLabel
-              Left = 16
-              Top = 98
-              Width = 110
-              Height = 17
-              Caption = '共享目录（可多个）：'
-            end
-            object lstShareRoots: TListBox
-              Left = 130
-              Top = 92
-              Width = 520
-              Height = 76
-              Hint = '可添加多个共享目录；每个目录在远端共享页显示为其文件夹名（重名自动追加序号）'
-              ItemHeight = 17
-              TabOrder = 2
-            end
-            object btnAddShareRoot: TW11Button
-              Left = 660
-              Top = 92
-              Width = 84
-              Height = 26
-              Hint = '添加一个允许共享的目录到列表'
-              Caption = '添加目录...'
-              TabOrder = 3
-              OnClick = btnAddShareRootClick
-            end
-            object btnRemoveShareRoot: TW11Button
-              Left = 660
-              Top = 124
-              Width = 84
-              Height = 26
-              Hint = '从共享目录列表中移除当前选中的目录'
-              Caption = '移除所选'
-              TabOrder = 4
-              OnClick = btnRemoveShareRootClick
-            end
-            object lblSharePass: TLabel
-              Left = 16
-              Top = 188
-              Width = 96
-              Height = 17
-              Caption = '共享访问口令：'
-            end
-            object edtSharePass: TEdit
-              Left = 130
-              Top = 184
-              Width = 300
-              Height = 25
-              Hint = '接收端连接共享时需输入此口令；采用 SHA-256 挑战应答，口令不以明文传输'
-              PasswordChar = '*'
-              TabOrder = 5
-            end
-            object grpSharePerms: TGroupBox
-              Left = 16
-              Top = 220
-              Width = 726
-              Height = 140
-              Caption = '访问权限（勾选允许远端执行的操作；默认仅只读浏览与下载）'
-              TabOrder = 6
-              object chkSharePermDownload: TW11CheckBox
-                Left = 16
-                Top = 24
-                Width = 560
-                Height = 17
-                Caption = '浏览目录与下载文件（基础只读权限，固定开启）'
-                Checked = True
-                Enabled = False
-                State = cbChecked
-                TabOrder = 0
-              end
-              object chkSharePermUpload: TW11CheckBox
-                Left = 16
-                Top = 54
-                Width = 220
-                Height = 17
-                Hint = '允许接收端上传新文件（覆盖已有文件需额外授权）'
-                Caption = '允许上传新文件'
-                TabOrder = 1
-                OnClick = chkSharePermUploadClick
-              end
-              object chkSharePermOverwrite: TW11CheckBox
-                Left = 16
-                Top = 84
-                Width = 360
-                Height = 17
-                Hint = '允许接收端覆盖已存在的文件；必须同时允许上传新文件'
-                Caption = '允许覆盖已有文件（需同时允许上传）'
-                TabOrder = 2
-              end
-              object chkSharePermMkdir: TW11CheckBox
-                Left = 380
-                Top = 24
-                Width = 260
-                Height = 17
-                Hint = '允许接收端在共享目录内新建文件夹'
-                Caption = '允许新建文件夹'
-                TabOrder = 3
-              end
-              object chkSharePermRename: TW11CheckBox
-                Left = 380
-                Top = 54
-                Width = 260
-                Height = 17
-                Hint = '允许接收端在共享目录内重命名文件或文件夹'
-                Caption = '允许重命名文件/目录'
-                TabOrder = 4
-              end
-              object chkSharePermDelete: TW11CheckBox
-                Left = 380
-                Top = 84
-                Width = 300
-                Height = 17
-                Hint = '允许接收端删除文件或目录（目录非空时连同内容递归删除，共享根不可删除）'
-                Caption = '允许删除文件/目录（含非空目录）'
-                TabOrder = 5
-              end
-            end
-          end
-          object lblShareHint: TLabel
-            Left = 18
-            Top = 396
-            Width = 740
-            Height = 52
-            AutoSize = False
-            Caption = '说明：共享会话采用 SHA-256 挑战应答认证 + AES-256-GCM 分块加密 + SHA-256 整文件终验；可同时共享多个目录，所有操作严格限制在各白名单目录内，未勾选的权限会被服务端直接拒绝（READ_ONLY）。支持重命名与递归删除非空目录；共享根目录不可删除或重命名。'
-            WordWrap = True
-          end
-          object lblShareStatus: TLabel
-            Left = 18
-            Top = 450
-            Width = 740
-            Height = 24
-            AutoSize = False
-            Caption = '当前状态：未启用共享会话。'
-          end
-          object btnSaveShareSettings: TW11Button
-            Left = 18
-            Top = 480
-            Width = 180
-            Height = 30
-            Hint = '保存全部设置并让共享服务按新配置重启（等同「保存设置并生效」）'
-            Caption = '保存共享设置并生效'
-            TabOrder = 1
-            OnClick = btnSaveSettingsClick
+          object FFrameAbout: TFrameAbout
+            Left = 0
+            Top = 0
+            Width = 787
+            Height = 553
+            Align = alClient
+            Color = clBtnFace
+            ParentColor = False
+            Visible = False
           end
         end
       end
@@ -1408,6 +734,8 @@ object MainForm: TMainForm
     Width = 1000
     Height = 21
     Hint = #29366#24577#26639#65306#24038#20391#29366#24577#12289#21457#36865#36895#24230#12289#25509#25910#36895#24230#12289#24635#36827#24230#12289#25509#25910#26381#21153#12289#32593#39029#31471#12290
+    ParentShowHint = False
+    ShowHint = True
     Panels = <
       item
         Width = 170
@@ -1513,18 +841,6 @@ object MainForm: TMainForm
       OnClick = miRecvClearClick
     end
   end
-  object pmInfoCopy: TPopupMenu
-    Left = 960
-    Top = 72
-    object miCopyInfoItem: TMenuItem
-      Caption = #22797#21046#24403#21069#39033
-      OnClick = miCopyInfoItemClick
-    end
-    object miCopyInfoAll: TMenuItem
-      Caption = #22797#21046#20840#37096#39033
-      OnClick = miCopyInfoAllClick
-    end
-  end
   object pmLog: TPopupMenu
     Left = 960
     Top = 72
@@ -1570,16 +886,13 @@ object MainForm: TMainForm
     Top = 8
   end
   object dlgOpenFiles: TOpenDialog
-    Filter = '所有文件|*.*'
-    Options = [ofAllowMultiSelect, ofFileMustExist, ofHideReadOnly]
+    Filter = #25152#26377#25991#20214'|*.*'
+    Options = [ofHideReadOnly, ofAllowMultiSelect, ofFileMustExist]
     Left = 800
     Top = 8
   end
   object w11Win: TW11Window
     Corners = wcRound
-    Backdrop = wbMica
-    ThemeBackground = True
-    ComposeStandardControls = True
   end
   object dlgSaveCsv: TSaveDialog
     DefaultExt = 'csv'
@@ -1587,57 +900,59 @@ object MainForm: TMainForm
     Left = 720
     Top = 8
   end
-  object pmInfoUrl: TPopupMenu
-    Left = 640
-    Top = 8
-    object miInfoCopyUrl: TMenuItem
-      Caption = '复制网页地址'
-      OnClick = miInfoCopyUrlClick
+  object pmSaveDir: TPopupMenu
+    Left = 888
+    Top = 48
+    object miSaveDirBrowse: TMenuItem
+      Caption = #27983#35272#36873#25321#30446#24405'...'
+      OnClick = miSaveDirCommonClick
     end
-    object miInfoOpenUrl: TMenuItem
-      Caption = '在浏览器中打开'
-      OnClick = miInfoOpenUrlClick
-    end
-    object miInfoSep1: TMenuItem
+    object miSaveDirSep: TMenuItem
       Caption = '-'
     end
-    object miInfoDirs: TMenuItem
-      Caption = '常用目录'
-      object miInfoDirDesktop: TMenuItem
-        Tag = 1
-        Caption = '桌面'
-        OnClick = miInfoCommonDirClick
-      end
-      object miInfoDirDocs: TMenuItem
-        Tag = 2
-        Caption = '我的文档'
-        OnClick = miInfoCommonDirClick
-      end
-      object miInfoDirDownloads: TMenuItem
-        Tag = 3
-        Caption = '下载'
-        OnClick = miInfoCommonDirClick
-      end
-      object miInfoDirApp: TMenuItem
-        Tag = 4
-        Caption = '程序目录'
-        OnClick = miInfoCommonDirClick
-      end
-      object miInfoDirSave: TMenuItem
-        Tag = 5
-        Caption = '接收保存目录'
-        OnClick = miInfoCommonDirClick
-      end
-      object miInfoDirLog: TMenuItem
-        Tag = 6
-        Caption = '日志目录'
-        OnClick = miInfoCommonDirClick
-      end
-      object miInfoDirShare: TMenuItem
-        Tag = 7
-        Caption = '共享目录'
-        OnClick = miInfoCommonDirClick
-      end
+    object miSaveDirDesktop: TMenuItem
+      Caption = #26700#38754
+      Tag = 1
+      OnClick = miSaveDirCommonClick
     end
+    object miSaveDirDocs: TMenuItem
+      Caption = #25105#30340#25991#26723
+      Tag = 2
+      OnClick = miSaveDirCommonClick
+    end
+    object miSaveDirDownloads: TMenuItem
+      Caption = #19979#36733
+      Tag = 3
+      OnClick = miSaveDirCommonClick
+    end
+    object miSaveDirApp: TMenuItem
+      Caption = #31243#24207#30446#24405
+      Tag = 4
+      OnClick = miSaveDirCommonClick
+    end
+    object miSaveDirSave: TMenuItem
+      Caption = #25509#25910#20445#23384#30446#24405
+      Tag = 5
+      OnClick = miSaveDirCommonClick
+    end
+    object miSaveDirLog: TMenuItem
+      Caption = #26085#24535#30446#24405
+      Tag = 6
+      OnClick = miSaveDirCommonClick
+    end
+    object miSaveDirShare: TMenuItem
+      Caption = #20849#20139#30446#24405
+      Tag = 7
+      OnClick = miSaveDirCommonClick
+    end
+  end
+  object StToast: TStToast
+    Position = tpBottomRight
+    Duration = 4000
+    MaxCount = 4
+    ShowIcon = True
+    ShowCloseButton = True
+    ClickToClose = True
+    PauseOnHover = True
   end
 end

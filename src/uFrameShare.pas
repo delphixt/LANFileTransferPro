@@ -1,6 +1,6 @@
 unit uFrameShare;
 
-{ 共享会话设置框架（V0.9：设置页树分支 + Frame 架构）
+{ 共享会话设置框架（V1.0：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameShare.dfm 中创建；共享目录增删与权限联动迁入本 Frame。
   「保存并生效」通过 OnSaveSettings 回调交给主窗体统一执行校验与持久化。 }
 
@@ -8,7 +8,7 @@ interface
 
 uses
   Windows, SysUtils, Classes, Graphics, Controls, Forms, Dialogs, StdCtrls,
-  W11Buttons, W11Edits, FileCtrl, uD7Compat, uModels;
+  W11Buttons, W11Edits, InlineEdit_vcl, FileCtrl, uD7Compat, uModels, uInlinePwd;
 
 type
   TFrameShare = class(TFrame)
@@ -17,11 +17,11 @@ type
     lblShareRoot: TLabel;
     lblSharePass: TLabel;
     chkShareEnabled: TW11CheckBox;
-    edtSharePort: TW11TextBox;
+    edtSharePort: TInlineEdit;
     lstShareRoots: TListBox;
     btnAddShareRoot: TW11Button;
     btnRemoveShareRoot: TW11Button;
-    edtSharePass: TEdit;
+    edtSharePass: TInlineEdit;
     grpSharePerms: TGroupBox;
     chkSharePermDownload: TW11CheckBox;
     chkSharePermUpload: TW11CheckBox;
@@ -32,6 +32,7 @@ type
     lblShareHint: TLabel;
     lblShareStatus: TLabel;
     btnSaveShareSettings: TW11Button;
+    procedure edtSharePassCommit(Sender: TObject; const NewText: string);
     procedure btnAddShareRootClick(Sender: TObject);
     procedure btnRemoveShareRootClick(Sender: TObject);
     procedure chkSharePermUploadClick(Sender: TObject);
@@ -49,6 +50,12 @@ type
 implementation
 
 {$R *.dfm}
+
+procedure TFrameShare.edtSharePassCommit(Sender: TObject; const NewText: string);
+begin
+  InitInlinePassword(edtSharePass, edtSharePassCommit);
+  SetInlinePassword(edtSharePass, NewText);
+end;
 
 procedure TFrameShare.FillShareRootsList;
 var
@@ -81,7 +88,7 @@ begin
   if GSettings.SharePort < 1 then
     edtSharePort.Text := IntToStr(DEF_SHARE_PORT);
   FillShareRootsList;
-  edtSharePass.Text := GSettings.SharePassword;
+  SetInlinePassword(edtSharePass, GSettings.SharePassword);
   chkSharePermDownload.Checked := True;
   chkSharePermUpload.Checked := (P and SHARE_PERM_UPLOAD) <> 0;
   chkSharePermOverwrite.Checked := (P and SHARE_PERM_OVERWRITE) <> 0;
@@ -105,7 +112,7 @@ begin
       RootVals[I] := ExcludeTrailingPathDelimiter(ExpandFileName(RootVals[I]));
   end;
   SetShareRootsArray(RootVals);
-  GSettings.SharePassword := edtSharePass.Text;
+  GSettings.SharePassword := GetInlinePassword(edtSharePass);
   GSettings.SharePerms := SHARE_PERM_DOWNLOAD;
   if chkSharePermUpload.Checked then
     GSettings.SharePerms := GSettings.SharePerms or SHARE_PERM_UPLOAD;

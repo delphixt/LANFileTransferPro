@@ -1,4 +1,4 @@
-object MainForm: TMainForm
+object FrmMain: TMainForm
   Left = 265
   Top = 120
   Width = 1016
@@ -81,7 +81,7 @@ object MainForm: TMainForm
           PlaceholderText = '192.168.1.100'
           TabOrder = 0
         end
-        object edtTargetPort: TW11TextBox
+        object edtTargetPort: TInlineEdit
           Left = 360
           Top = 8
           Width = 56

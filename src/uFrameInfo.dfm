@@ -104,35 +104,29 @@ object FrameInfo: TFrameInfo
       Hint = #32593#39029#22320#22336#13#10#21151#33021#65306#27983#35272#22120#25171#24320#27492#22320#22336#21487#35775#38382#32593#39029#31471#65288#38656#21551#29992#32593#39029#26725#25509#65289
       Caption = #32593#39029#22320#22336#65306
     end
-    object edtHostName: TW11TextBox
+    object edtHostName: TInlineEdit
       Left = 108
       Top = 21
       Width = 350
       Height = 25
       Hint = #35745#31639#26426#21517#13#10#21151#33021#65306#26412#26426#22312#32593#32476#20013#30340#26631#35782#21517#31216#65292#25509#25910#31471#21487#29992#23427#23450#20301#26412#26426
-      OnMouseDown = edtInfoMouseDown
-      ReadOnly = True
-      TabOrder = 0
+        TabOrder = 0
     end
-    object edtOS: TW11TextBox
+    object edtOS: TInlineEdit
       Left = 108
       Top = 51
       Width = 350
       Height = 25
       Hint = #25805#20316#31995#32479#13#10#21151#33021#65306#26412#26426' Windows '#29256#26412#12289#20869#37096#29256#26412#21495#19982#31995#32479#26550#26500
-      OnMouseDown = edtInfoMouseDown
-      ReadOnly = True
-      TabOrder = 1
+        TabOrder = 1
     end
-    object edtUser: TW11TextBox
+    object edtUser: TInlineEdit
       Left = 108
       Top = 81
       Width = 350
       Height = 25
       Hint = #24403#21069#29992#25143#13#10#21151#33021#65306#24403#21069#30331#24405' Windows '#30340#36134#25143#21517#31216
-      OnMouseDown = edtInfoMouseDown
-      ReadOnly = True
-      TabOrder = 2
+        TabOrder = 2
     end
     object cbxCPU: TW11ComboBox
       Left = 108
@@ -146,15 +140,13 @@ object FrameInfo: TFrameInfo
       TabOrder = 3
       OnKeyDown = cbxInfoKeyDown
     end
-    object edtMem: TW11TextBox
+    object edtMem: TInlineEdit
       Left = 108
       Top = 141
       Width = 350
       Height = 25
       Hint = #29289#29702#20869#23384#13#10#21151#33021#65306#26412#26426#24050#23433#35013#20869#23384#65288'RAM'#65289#24635#23481#37327
-      OnMouseDown = edtInfoMouseDown
-      ReadOnly = True
-      TabOrder = 4
+        TabOrder = 4
     end
     object cbxIP: TW11ComboBox
       Left = 108
@@ -204,15 +196,13 @@ object FrameInfo: TFrameInfo
       TabOrder = 8
       OnKeyDown = cbxInfoKeyDown
     end
-    object edtListen: TW11TextBox
+    object edtListen: TInlineEdit
       Left = 108
       Top = 291
       Width = 350
       Height = 25
       Hint = #30417#21548#31471#21475#13#10#21151#33021#65306#25509#25910#26381#21153' TCP '#31471#21475#19982#32593#39029#26725#25509' HTTP '#31471#21475
-      OnMouseDown = edtInfoMouseDown
-      ReadOnly = True
-      TabOrder = 9
+        TabOrder = 9
     end
     object edtWebUrl: TInlineEdit
       Left = 108

@@ -2,8 +2,9 @@ unit MainForm;
 
 { 主窗体：发送 / 接收 / 远端共享 / 运行日志 / 曲线 / 设置 + 菜单 + 状态栏
   设计期组件全部布置在 MainForm.dfm 中，代码不做任何界面控件创建（仅设值与刷新）。
-  V0.9：设置页改为「左侧树状分支 + 右侧 Frame 框架」（uFrame*.pas），原设置控件在
-  InitSettingsUI 中装入对应 TFrame；提示统一使用 StControls TStToast 组件（已移除 uToast）；
+  V1.0：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
+  布置在 MainForm.dfm 中，控件全部设计期创建）；编辑框统一为 TInlineEdit（口令框通过
+  uInlinePwd 掩码）；提示使用 StControls TStToast 设计期组件（已移除 uToast）；
   共享会话支持多目录列表、重命名与递归删除非空目录。
   UI 刷新策略：后台线程只写共享数据模型（uModels），主窗体 TTimer 每 200ms
   轮询刷新列表，避免跨线程操作控件。
@@ -42,7 +43,7 @@ type
     lblTarget: TLabel;
     cbxTarget: TW11ComboBox;
     lblTargetPort: TLabel;
-    edtTargetPort: TW11TextBox;
+    edtTargetPort: TInlineEdit;
     lblCryptoHint: TLabel;              // V0.8.1：加密统一在设置页配置的说明
     btnSend: TW11Button;
     btnStop: TW11Button;
@@ -194,7 +195,7 @@ type
     procedure pgcMainChange(Sender: TObject);
     procedure tmrChartTimer(Sender: TObject);
     procedure pbChartPaint(Sender: TObject);
-    { --- V0.9：InlineEdit 右键菜单（含常用目录） --- }
+    { --- V1.0：InlineEdit 右键菜单（含常用目录） --- }
     procedure inlndtSaveDirLabelContext(Sender: TObject; X, Y: Integer);
     procedure miSaveDirCommonClick(Sender: TObject);
   private
@@ -211,7 +212,7 @@ type
     FLastBarPct: Integer;
     FLocalIPs: string;
     FBrowseForm: TfrmBrowse;              // 嵌入「远端共享」页签的浏览窗体
-    { --- V0.9：设置页（左侧树状分支 + 右侧 Frame 框架） --- }
+    { --- V1.0：设置页（左侧树状分支 + 右侧 Frame 框架） --- }
     FSettingsFrames: array[0..6] of TFrame;
     FSettingsTreeReady: Boolean;
     FCurrentSettingsFrame: Integer;
@@ -419,7 +420,7 @@ end;
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
   Application.Title := APP_NAME + ' ' + APP_VERSION;
-  // V0.9：StControls TStToast 组件在 MainForm.dfm 设计期创建并配置，代码不再创建任何界面组件。
+  // V1.0：StControls TStToast 组件在 MainForm.dfm 设计期创建并配置，代码不再创建任何界面组件。
   LoadSettings;
   ApplyShareServer;
   // DFM 不再写死端口，启动时按设置初始化 Indy 的默认监听端口；
@@ -432,7 +433,6 @@ begin
   FFrameInfo.OnToast := ShowToast;
   LoadToControls;
   InitSettingsUI;
-  EmbedBrowseForm;
   DragAcceptFiles(Handle, True);
   { V0.8：恢复原生 TPageControl 渲染，不再 OwnerDraw。
     原生页签无法单独设字体/颜色，提醒改用 Caption 文字标记（见 MarkTabAlert），
@@ -509,6 +509,9 @@ end;
 procedure TMainForm.FormShow(Sender: TObject);
 begin
   Application.OnMessage := AppMessage; // 标准 TSplitter 的双击由消息钩子接管
+  // frmBrowse 在 DPR 中于 MainForm 之后由 Application.CreateForm 创建，
+  // 因此在 FormShow 时再嵌入，保证 MainForm 仍是主窗体且浏览窗体已就绪。
+  if FBrowseForm = nil then EmbedBrowseForm;
   { V0.7：服务按需启动，不再在 FormShow 自动 Active Indy 服务。
     接收服务在进入接收页时启动，网页端在进入设置页时启动。 }
   FitStatusPanels;   // 按实际文本宽度分配状态栏各段，兼顾不截断与不浪费
@@ -521,8 +524,8 @@ begin
   DragAcceptFiles(Handle, False);
   Application.OnMessage := nil;
   // 先停 UI 定时器，避免窗体销毁过程中计时器回调继续访问已释放的控件/位图。
-  tmrRefresh.Enabled := False;
-  tmrChart.Enabled := False;
+  if tmrRefresh <> nil then tmrRefresh.Enabled := False;
+  if tmrChart <> nil then tmrChart.Enabled := False;
   StopAddTask; // 后台"添加文件"线程协作退出
   N := 0;
   while AddTaskRunning and (N < 30) do
@@ -630,7 +633,7 @@ begin
   FTaskLatest.Free;
 end;
 
-{ ---------------- V0.9：设置页（左侧树状分支 + 右侧 Frame 框架） ---------------- }
+{ ---------------- V1.0：设置页（左侧树状分支 + 右侧 Frame 框架） ---------------- }
 
 function TMainForm.AddSettingLeaf(AParent: TTreeNode;
   const ACaption: string; AIndex: Integer): TTreeNode;
@@ -1669,7 +1672,7 @@ begin
   else Exit;
 end;
 
-{ V0.9：统一使用 StControls TStToast 组件。
+{ V1.0：统一使用 StControls TStToast 组件。
   0 = TStToast 常驻轻提示（点击提示条/关闭按钮关闭，不自动消失，避免用户没看到）；
   1 = 弹窗 MessageBox（需手动点确定）。 }
 procedure TMainForm.ShowToast(const AMsg: string; AKind: TStToastKind);
@@ -1734,7 +1737,7 @@ begin
   ShowToast('已设置接收保存目录：' + Dir, tkSuccess);
 end;
 
-{ ---------------- V0.9：InlineEdit 标签态右键菜单（含常用目录） ---------------- }
+{ ---------------- V1.0：InlineEdit 标签态右键菜单（含常用目录） ---------------- }
 
 procedure TMainForm.CleanupEmptyPartDirs;
 var
@@ -3697,8 +3700,8 @@ end;
 procedure TMainForm.EmbedBrowseForm;
 begin
   // 方案 B：浏览远端共享不再是独立窗口，而是嵌入「远端共享」页签的子窗体
-  FBrowseForm := TfrmBrowse.Create(Self);
-  frmBrowse := FBrowseForm;
+  // frmBrowse 已在设计期 DPR 中由 Application.CreateForm 创建（Visible=False）
+  FBrowseForm := frmBrowse;
   FBrowseForm.BorderStyle := bsNone;
   FBrowseForm.Parent := pnlShareBrowse;
   FBrowseForm.Align := alClient;

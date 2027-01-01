@@ -1,27 +1,27 @@
 unit uFrameNet;
 
-{ 网络与传输设置框架（V0.9：设置页树分支 + Frame 架构）
+{ 网络与传输设置框架（V1.0：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameNet.dfm 中创建；加载/保存逻辑随控件迁入本 Frame。 }
 
 interface
 
 uses
   Windows, SysUtils, Classes, Graphics, Controls, Forms, Dialogs, StdCtrls,
-  W11Buttons, W11Edits, uModels;
+  W11Buttons, W11Edits, InlineEdit_vcl, uModels;
 
 type
   TFrameNet = class(TFrame)
     grpNet: TGroupBox;
     lblTcpPort: TLabel;
     lblWebPort: TLabel;
-    edtTcpPort: TW11TextBox;
-    edtWebPort: TW11TextBox;
+    edtTcpPort: TInlineEdit;
+    edtWebPort: TInlineEdit;
     grpTransfer: TGroupBox;
     lblChunkSize: TLabel;
     lblRetryCount: TLabel;
     lblChunkHint: TLabel;
-    edtChunkSize: TW11TextBox;
-    edtRetryCount: TW11TextBox;
+    edtChunkSize: TInlineEdit;
+    edtRetryCount: TInlineEdit;
   public
     procedure LoadFromSettings;
     procedure SaveToSettings;

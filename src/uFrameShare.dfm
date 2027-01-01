@@ -42,7 +42,7 @@ object FrameShare: TFrameShare
       Caption = #21551#29992#20849#20139#20250#35805#26381#21153
       TabOrder = 0
     end
-    object edtSharePort: TW11TextBox
+    object edtSharePort: TInlineEdit
       Left = 130
       Top = 54
       Width = 90
@@ -80,13 +80,12 @@ object FrameShare: TFrameShare
       TabOrder = 4
       OnClick = btnRemoveShareRootClick
     end
-    object edtSharePass: TEdit
+    object edtSharePass: TInlineEdit
       Left = 130
       Top = 184
       Width = 300
       Height = 25
       Hint = #25509#25910#31471#36830#25509#20849#20139#26102#38656#36755#20837#27492#21475#20196#65307#37319#29992' SHA-256 '#25361#25112#24212#31572#65292#21475#20196#19981#20197#26126#25991#20256#36755
-      PasswordChar = '*'
       TabOrder = 5
     end
     object grpSharePerms: TGroupBox

@@ -1,13 +1,13 @@
 unit uFrameBandwidth;
 
-{ 带宽限制设置框架（V0.9：设置页树分支 + Frame 架构）
+{ 带宽限制设置框架（V1.0：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameBandwidth.dfm 中创建；限速联动逻辑迁入本 Frame。 }
 
 interface
 
 uses
   Windows, SysUtils, Classes, Graphics, Controls, Forms, Dialogs, StdCtrls,
-  W11Buttons, W11Edits, uModels;
+  W11Buttons, W11Edits, InlineEdit_vcl, uModels;
 
 type
   TFrameBandwidth = class(TFrame)
@@ -16,9 +16,9 @@ type
     lblRecvLimit: TLabel;
     lblBandwidthHint: TLabel;
     chkLimitSend: TW11CheckBox;
-    edtSendLimit: TW11TextBox;
+    edtSendLimit: TInlineEdit;
     chkLimitRecv: TW11CheckBox;
-    edtRecvLimit: TW11TextBox;
+    edtRecvLimit: TInlineEdit;
     procedure chkLimitClick(Sender: TObject);
   public
     procedure LoadFromSettings;

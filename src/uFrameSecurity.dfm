@@ -41,13 +41,12 @@ object FrameSecurity: TFrameSecurity
       TabOrder = 0
       OnClick = chkCryptoDefaultClick
     end
-    object edtPasswordDefault: TEdit
+    object edtPasswordDefault: TInlineEdit
       Left = 132
       Top = 52
       Width = 280
       Height = 25
       Hint = #40664#35748#21152#23494#23494#30721#65307#20004#31471#38656#19968#33268#12290
-      PasswordChar = '*'
       TabOrder = 1
     end
   end

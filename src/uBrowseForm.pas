@@ -1,15 +1,19 @@
 unit uBrowseForm;
 
-{ 方案 B：远端共享浏览与选择性接收窗体（接收端主动连接共享方）
+{ 方案 B：远端共享浏览与选择性接收窗体（V1.0，接收端主动连接共享方）
   权限由共享方授权：基础只读（浏览/下载），可选上传、覆盖、新建目录、删除。
+  顶部/树/底部三段面板均在 uBrowseForm.dfm 设计期创建，避免缩放时控件重叠；
+  底部同时显示「当前文件」与「总进度」两条进度条及右侧百分比；
+  三态复选框使用 1 基 StateImages 映射（空框/对勾/横线），折叠不改变勾选状态；
+  接收/上传支持停止按钮与共享端关闭/断连提示；所有编辑框均为 TInlineEdit。
   所有网络与文件操作在后台线程执行，通过 Synchronize 回到主线程刷新界面。 }
 
 interface
 
 uses
-  Windows, SysUtils, Classes, Controls, Forms, StdCtrls, ComCtrls,
+  Windows, SysUtils, Classes, Controls, ExtCtrls, Forms, StdCtrls, ComCtrls,
   Dialogs, FileCtrl, SyncObjs, Graphics, ImgList, Menus, W11Range, IdException,
-  uD7Compat, uModels, uShareSession, uShareClient;
+  InlineEdit_vcl, uD7Compat, uModels, uShareSession, uShareClient, uInlinePwd;
 
 type
   PNodeData = ^TNodeData;
@@ -78,17 +82,23 @@ type
   end;
 
   TfrmBrowse = class(TForm)
+    pnlTop: TPanel;
     lblHost: TLabel;
     edtHost: TComboBox;
     lblPort: TLabel;
-    edtPort: TEdit;
+    edtPort: TInlineEdit;
     lblPass: TLabel;
-    edtPass: TEdit;
+    edtPass: TInlineEdit;
     btnConnect: TButton;
     lblSave: TLabel;
-    edtSaveDir: TEdit;
+    edtSaveDir: TInlineEdit;
     btnPickSave: TButton;
     tvFiles: TTreeView;
+    pnlBottom: TPanel;
+    lblFileCap: TLabel;
+    pbFileProgress: TW11ProgressBar;
+    lblFilePct: TLabel;
+    lblTotalCap: TLabel;
     pbProgress: TW11ProgressBar;
     lblProgressPct: TLabel;
     lblStatus: TLabel;
@@ -119,6 +129,7 @@ type
     dlgUpload: TOpenDialog;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
+    procedure edtPassCommit(Sender: TObject; const NewText: string);
     procedure btnConnectClick(Sender: TObject);
     procedure btnPickSaveClick(Sender: TObject);
     procedure btnDownloadClick(Sender: TObject);
@@ -182,6 +193,11 @@ type
     procedure FocusHost;
     procedure SetNodeChecked(ANode: TTreeNode; ACheck: Boolean);
     procedure SelectAllNodes(ACheck: Boolean);
+    procedure ResetBars;
+    procedure GetCheckedItems(AItems: TStringList);
+    procedure ShowWorkProgress(const AFile: string; ADone, ATotal,
+      AGrandDone, AGrandTotal: Int64; AFileIndex, AFileCount: Integer;
+      ASpeedBps: Double);
     procedure RenameNode(ANode: TTreeNode);
     procedure DeleteNode(ANode: TTreeNode);
     procedure ReceiveNode(ANode: TTreeNode);
@@ -195,9 +211,10 @@ implementation
 {$R *.dfm}
 
 const
-  // 实测 VCL TTreeView：StateIndex = N（N>=1）时显示 StateImages[N]（0 基索引），
-  // StateIndex 为 0 或 -1 不显示状态图。因此 StateImages 布局为：
-  //   [0] 占位   [1] 未勾选   [2] 已勾选
+  // 实测 Delphi 7 TTreeView（stateidx_probe.dpr 验证）：
+  //   StateIndex = -1 或 0 → 不显示状态图；
+  //   StateIndex = N (N>=1) → 显示 StateImages[N]（即 StateImages[0] 为占位图）。
+  // 因此必须保留 4 张图：[0]占位 [1]空复选框 [2]对勾 [3]横线。
   IDX_NONE      = -1;
   IDX_UNCHECKED = 1;
   IDX_CHECKED   = 2;
@@ -206,16 +223,9 @@ const
 procedure AddCheckImages(AImages: TImageList);
 var
   B: TBitmap;
-begin
-  AImages.Width := 16;
-  AImages.Height := 16;
-  B := TBitmap.Create;
-  try
-    B.Width := 16;
-    B.Height := 16;
-    // 注意 VCL 映射：TTreeNode.StateIndex=1 对应 StateImages[0]，2→[1]，3→[2]。
-    // 因此三张图必须按 [0]未勾选 [1]已勾选 [2]部分勾选 的顺序放入。
-    // [0] 未勾选：白底 + 深色方框
+
+  procedure DrawBox;
+  begin
     B.Canvas.Brush.Style := bsSolid;
     B.Canvas.Brush.Color := clWhite;
     B.Canvas.FillRect(Rect(0, 0, 16, 16));
@@ -223,27 +233,32 @@ begin
     B.Canvas.Pen.Width := 1;
     B.Canvas.Brush.Style := bsClear;
     B.Canvas.Rectangle(1, 1, 15, 15);
-    AImages.Add(B, nil);
-    // [1] 已勾选：方框 + 蓝色对勾
+  end;
+
+begin
+  AImages.Width := 16;
+  AImages.Height := 16;
+  B := TBitmap.Create;
+  try
+    B.Width := 16;
+    B.Height := 16;
+    // [0] 占位图：StateIndex=0 不显示，仅为 1 基映射占位
     B.Canvas.Brush.Color := clWhite;
     B.Canvas.FillRect(Rect(0, 0, 16, 16));
-    B.Canvas.Pen.Color := clWindowText;
-    B.Canvas.Pen.Width := 1;
-    B.Canvas.Brush.Style := bsClear;
-    B.Canvas.Rectangle(1, 1, 15, 15);
+    AImages.Add(B, nil);
+    // [1] 未勾选：空复选框（白底 + 深色方框）
+    DrawBox;
+    AImages.Add(B, nil);
+    // [2] 已勾选：方框 + 蓝色对勾
+    DrawBox;
     B.Canvas.Pen.Color := clBlue;
     B.Canvas.Pen.Width := 2;
     B.Canvas.MoveTo(4, 8);
     B.Canvas.LineTo(7, 11);
     B.Canvas.LineTo(12, 4);
     AImages.Add(B, nil);
-    // [2] 部分勾选：方框 + 横杠
-    B.Canvas.Brush.Color := clWhite;
-    B.Canvas.FillRect(Rect(0, 0, 16, 16));
-    B.Canvas.Pen.Color := clWindowText;
-    B.Canvas.Pen.Width := 1;
-    B.Canvas.Brush.Style := bsClear;
-    B.Canvas.Rectangle(1, 1, 15, 15);
+    // [3] 部分勾选：方框 + 蓝色横杠
+    DrawBox;
     B.Canvas.Pen.Color := clBlue;
     B.Canvas.Pen.Width := 2;
     B.Canvas.MoveTo(4, 8);
@@ -566,16 +581,27 @@ begin
   FThread := nil;
   FCanStop := False;
   FActiveWork := bwConnectRoot;
-  // 图像列表组件 ilChecks 已在设计期 DFM 创建，这里仅填充三态复选位图。
+  // 图像列表组件 ilChecks 已在设计期 DFM 创建，这里仅填充 1 基映射的四张复选位图。
   AddCheckImages(ilChecks);
   tvFiles.StateImages := ilChecks;
+  InitInlinePassword(edtPass, edtPassCommit);
+  pbFileProgress.Max := 1000;
+  pbFileProgress.Position := 0;
+  lblFilePct.Caption := '0.0%';
   pbProgress.Max := 1000;
-  pbProgress.Position := 0;
-  lblProgressPct.Caption := '0.0%';
+  ResetBars;
   btnStop.Enabled := False;
   FillHostCombo;
   ApplyPermButtons;
   lblStatus.Caption := '请输入共享方地址与口令，点击「连接并浏览」查看目录。';
+end;
+
+procedure TfrmBrowse.ResetBars;
+begin
+  pbFileProgress.Position := 0;
+  lblFilePct.Caption := '0.0%';
+  pbProgress.Position := 0;
+  lblProgressPct.Caption := '0.0%';
 end;
 
 procedure TfrmBrowse.FormDestroy(Sender: TObject);
@@ -590,6 +616,11 @@ begin
     FThread.Terminate;
     FThread := nil; // 线程结束时会自释放
   end;
+end;
+
+procedure TfrmBrowse.edtPassCommit(Sender: TObject; const NewText: string);
+begin
+  SetInlinePassword(edtPass, NewText);
 end;
 
 procedure TfrmBrowse.FillHostCombo;
@@ -665,7 +696,7 @@ procedure TfrmBrowse.StartBrowse(const AHost: string; APort: Integer;
 begin
   edtHost.Text := AHost;
   edtPort.Text := IntToStr(APort);
-  edtPass.Text := APassword;
+  SetInlinePassword(edtPass, APassword);
   btnConnectClick(nil);
 end;
 
@@ -675,7 +706,7 @@ var
   Port: Integer;
 begin
   Host := Trim(edtHost.Text);
-  Pass := edtPass.Text;
+  Pass := GetInlinePassword(edtPass);
   Port := StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT);
   FActiveWork := bwConnectRoot;
   FCanStop := False;
@@ -692,7 +723,7 @@ var
 begin
   if FBusy then Exit;
   Host := Trim(edtHost.Text);
-  Pass := edtPass.Text;
+  Pass := GetInlinePassword(edtPass);
   Port := StrToIntDef(Trim(edtPort.Text), -1);
   if (Host = '') or (Port < 1) or (Port > 65535) then
   begin
@@ -772,7 +803,7 @@ begin
   SetBusy(True);
   lblStatus.Caption := '正在读取目录: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwListDir, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, D^.RelPath, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass), D^.RelPath, '');
   FThread.Resume;
 end;
 
@@ -817,17 +848,25 @@ procedure TfrmBrowse.OnWorkProgress(const AFile: string; ADone, ATotal,
   AGrandDone, AGrandTotal: Int64; AFileIndex, AFileCount: Integer;
   ASpeedBps: Double);
 var
-  Pct: Double;
+  Pct, FilePct: Double;
   Prefix: string;
 begin
+  if ATotal > 0 then
+    FilePct := ADone * 100.0 / ATotal
+  else
+    FilePct := 0;
   if AGrandTotal > 0 then
     Pct := AGrandDone * 100.0 / AGrandTotal
   else if AFileCount > 0 then
     Pct := AFileIndex * 100.0 / AFileCount
   else
     Pct := 0;
+  if FilePct < 0 then FilePct := 0;
+  if FilePct > 100 then FilePct := 100;
   if Pct < 0 then Pct := 0;
   if Pct > 100 then Pct := 100;
+  pbFileProgress.Position := Round(FilePct * 10);
+  lblFilePct.Caption := Format('%.1f%%', [FilePct]);
   pbProgress.Position := Round(Pct * 10);
   lblProgressPct.Caption := Format('%.1f%%', [Pct]);
   if FActiveWork = bwUpload then
@@ -970,6 +1009,8 @@ begin
       end;
     bwDownload:
       begin
+        pbFileProgress.Position := 1000;
+        lblFilePct.Caption := '100.0%';
         pbProgress.Position := 1000;
         lblProgressPct.Caption := '100.0%';
         lblStatus.Caption := '所选文件接收完成。';
@@ -977,6 +1018,8 @@ begin
       end;
     bwUpload:
       begin
+        pbFileProgress.Position := 1000;
+        lblFilePct.Caption := '100.0%';
         pbProgress.Position := 1000;
         lblProgressPct.Caption := '100.0%';
         FPendingNote := '上传完成: ' + ExtractFileName(APath);
@@ -1038,6 +1081,19 @@ begin
   end;
 end;
 
+procedure TfrmBrowse.GetCheckedItems(AItems: TStringList);
+begin
+  CollectChecked(tvFiles.Items.GetFirstNode, AItems);
+end;
+
+procedure TfrmBrowse.ShowWorkProgress(const AFile: string; ADone, ATotal,
+  AGrandDone, AGrandTotal: Int64; AFileIndex, AFileCount: Integer;
+  ASpeedBps: Double);
+begin
+  OnWorkProgress(AFile, ADone, ATotal, AGrandDone, AGrandTotal,
+    AFileIndex, AFileCount, ASpeedBps);
+end;
+
 procedure TfrmBrowse.btnDownloadClick(Sender: TObject);
 var
   Items: TStringList;
@@ -1095,11 +1151,10 @@ begin
     FActiveWork := bwUpload;
     FCanStop := True;
     SetBusy(True);
-    pbProgress.Position := 0;
-    lblProgressPct.Caption := '0.0%';
+    ResetBars;
     lblStatus.Caption := '正在上传: ' + ExtractFileName(LocalFile);
     FThread := TBrowseThread.Create(Self, bwUpload, Trim(edtHost.Text),
-      StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
+      StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass),
       Rel, '', nil, LocalFile);
     FThread.Resume;
   except
@@ -1153,11 +1208,10 @@ begin
   FActiveWork := bwMkdir;
   FCanStop := False;
   SetBusy(True);
-  pbProgress.Position := 0;
-  lblProgressPct.Caption := '0.0%';
+  ResetBars;
   lblStatus.Caption := '正在新建文件夹: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwMkdir, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass), Rel, '');
   FThread.Resume;
 end;
 
@@ -1435,11 +1489,10 @@ begin
   FActiveWork := bwDownload;
   FCanStop := True;
   SetBusy(True);
-  pbProgress.Position := 0;
-  lblProgressPct.Caption := '0.0%';
+  ResetBars;
   lblStatus.Caption := Format('准备接收 %d 项...', [AItems.Count]);
   FThread := TBrowseThread.Create(Self, bwDownload, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass),
     '', ASaveDir, AItems);
   FThread.Resume;
 end;
@@ -1550,11 +1603,10 @@ begin
   FActiveWork := bwRename;
   FCanStop := False;
   SetBusy(True);
-  pbProgress.Position := 0;
-  lblProgressPct.Caption := '0.0%';
+  ResetBars;
   lblStatus.Caption := '正在重命名: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwRename, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass),
     D^.RelPath, '', nil, '', NewName);
   FThread.Resume;
 end;
@@ -1592,11 +1644,10 @@ begin
   FActiveWork := bwDelete;
   FCanStop := False;
   SetBusy(True);
-  pbProgress.Position := 0;
-  lblProgressPct.Caption := '0.0%';
+  ResetBars;
   lblStatus.Caption := '正在删除: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwDelete, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass), Rel, '');
   FThread.Resume;
 end;
 
@@ -1612,8 +1663,7 @@ begin
   FConnected := False;
   FPerms := 0;
   tvFiles.Items.Clear;
-  pbProgress.Position := 0;
-  lblProgressPct.Caption := '0.0%';
+  ResetBars;
   SetShareSpeedBps(0);
   ApplyPermButtons;
   lblStatus.Caption := '已断开与共享方的浏览会话。';

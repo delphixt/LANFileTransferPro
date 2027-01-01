@@ -1,6 +1,6 @@
 unit uFrameAbout;
 
-{ 关于与版本信息框架（V0.9：设置页树分支 + Frame 架构）
+{ 关于与版本信息框架（V1.0：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameAbout.dfm 中创建；帮助文档打开逻辑迁入本 Frame。 }
 
 interface

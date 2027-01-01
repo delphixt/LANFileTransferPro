@@ -1,6 +1,6 @@
 program LanFileTransfer;
 
-{ 网驿 . 局域网高速加密传输工具（V0.9 . Delphi 7 版）
+{ 网驿 . 局域网高速加密传输工具（V1.0 . Delphi 7 版）
   Delphi 7 + Indy 10.6.3 + CnPack / W11Components / StControls
   发送端 + 接收端 + 断点续传 + AES-GCM 加密 + 网页端(Web Bridge)
   方案 B：接收端主动连接的 FTP 式共享会话（口令认证 + 白名单目录 + 权限控制）。
@@ -31,7 +31,8 @@ uses
   uD7IO in 'src\compat\uD7IO.pas',
   uShareSession in 'src\uShareSession.pas',
   uShareClient in 'src\uShareClient.pas',
-  uBrowseForm in 'src\uBrowseForm.pas',
+  uBrowseForm in 'src\uBrowseForm.pas' {frmBrowse: TfrmBrowse},
+  uInlinePwd in 'src\uInlinePwd.pas',
   uFrameNet in 'src\uFrameNet.pas' {FrameNet: TFrameNet},
   uFrameBandwidth in 'src\uFrameBandwidth.pas' {FrameBandwidth: TFrameBandwidth},
   uFrameSecurity in 'src\uFrameSecurity.pas' {FrameSecurity: TFrameSecurity},
@@ -45,5 +46,6 @@ uses
 begin
   Application.Initialize;
   Application.CreateForm(TMainForm, FrmMain);
+  Application.CreateForm(TfrmBrowse, frmBrowse);
   Application.Run;
 end.

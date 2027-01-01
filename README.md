@@ -1,8 +1,8 @@
-﻿# 网驿 · 局域网高速加密传输工具 V0.9（Delphi 7 版 LANFileTransferPro）
+﻿# 网驿 · 局域网高速加密传输工具 V1.0（Delphi 7 版 LANFileTransferPro）
 
 一个**单文件、零运行时依赖**的局域网文件/文件夹传输工具：TCP 直连、AES-256-GCM 加密、断点续传、SHA-256 终验、完整保留目录结构；内置网页端与 FTP 式共享会话，支持多共享目录、重命名与递归删除。
 
-- 版本：**V0.9**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
+- 版本：**V1.0**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
 - 平台：Windows 7 及以上（32 位，RTL/VCL 与第三方组件全部静态链接进单个 EXE）
 - 仓库：仅包含源码与运行/编译必需的说明文档；不含配置、日志、构建产物与本机资料
 
@@ -31,13 +31,12 @@
 | `src/uSender.pas` / `uReceiver.pas` | 发送线程与接收会话（断点续传、SHA-256 终验） |
 | `src/uProtocol.pas` / `uCrypto.pas` | LANTCP v1.0 帧协议；Windows CNG AES-256-GCM / PBKDF2 |
 | `src/uShareSession.pas` / `uShareClient.pas` | 共享会话服务端与客户端（AUTH/LIST/RETR/STOR/MKDIR/DELE/REN） |
-| `src/uBrowseForm.pas/.dfm` | 远端共享浏览窗体（右键菜单、三态复选、自适应布局） |
+| `src/uBrowseForm.pas/.dfm` | 远端共享浏览窗体（三段式面板、当前文件+总进度双进度条、三态复选、停止/断连处理） |
 | `src/uWebBridge.pas` | 内嵌网页端 HTTP 桥 |
 | `src/uFrame*.pas/.dfm` | 设置页各分支对应的 Frame 页面（7 个，控件全部在设计期 DFM 创建，加载/保存/交互逻辑在各自 Frame 内） |
 | `src/uLog.pas` / `uAddTask.pas` / `uMachineInfo.pas` / `uTaskbarProgress.pas` | 日志、后台扫描、本机信息、任务栏进度 |
 | `src/compat/uD7Compat.pas` / `uD7IO.pas` / `uD7Json.pas` | Delphi 7 兼容层（Indy 10 适配、JSON、IO 包装） |
-| `Help/帮助文档.html` | 全中文帮助文档 |
-| `docs/使用说明.md` | 单文件版使用说明 |
+| `src/uInlinePwd.pas` | TInlineEdit 口令掩码辅助（标签态星号、编辑态真实口令与显示切换） |
 
 ---
 
@@ -68,5 +67,6 @@
 
 ## 版本要点
 
+- **V1.0**：修复 D7 窗体设计器 `Call to Application.CreateForm is missing or incorrect`（DFM 根对象 `FrmMain` 与 DPR 一致，浏览窗体也在 DPR 设计期创建）；修复三态复选框 1 基 `StateImages` 映射（空框/对勾/横线，部分勾选不再空白），折叠目录保持勾选状态、全选后待接收清单非空；远端共享页改为顶部/树/底部面板布局，杜绝控件重叠，同时显示「当前文件」与「总进度」两条进度条及右侧百分比；全部编辑框统一为 `TInlineEdit`（口令框带掩码与显示切换），全部界面控件与 `TStToast` 均在设计期 DFM 创建；设置页 7 个 Frame 直接布置在 `MainForm.dfm`，旧控件已清理。
 - **V0.9**：修复接收端正常接收文件时闪退（兼容哈希表清空/扩容/重插缺陷、接收树空路径递归）；共享会话支持多目录、重命名（`REN`，权限位 `SHARE_PERM_RENAME=32`）与递归删除非空目录；远端共享页增加右键菜单、根节点三态复选框与自适应布局；设置页改为树状分支 + Frame；Toast 改用 StControls `TStToast`，`TInlineEdit` 右键加入常用目录；安全加固（认证失败节流、常量时间摘要比较、路径规范化与 reparse point 防护）。 远端共享接收/上传增加总进度与百分比、停止按钮、共享下载速度曲线（独立统计通道）及共享端关闭/断连提示；修复勾选目录下部分文件后折叠目录变成全选的问题；报表进度条百分比统一置于右侧；`TStToast` 与全部界面控件均在设计期 DFM 创建，代码不再创建界面组件。
-- **V0.8.x**：原生页签、页签提醒、加密双向一致性校验、非协议流量静默过滤、发送进度分母稳定、配置类拒绝终止整批等（详见 `Help/帮助文档.html`）。
+- **V0.8.x**：原生页签、页签提醒、加密双向一致性校验、非协议流量静默过滤、发送进度分母稳定、配置类拒绝终止整批等。

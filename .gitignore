@@ -26,6 +26,8 @@ logs/
 
 # 非代码必需的内部文档与资料（含本机路径/截图/海报）
 /docs/*
-!/docs/使用说明.md
 /D7改造说明.md
 /Indy10升级与只读共享会话说明.md
+/Help/*
+*.md.bak
+*Token*.txt

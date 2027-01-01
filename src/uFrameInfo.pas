@@ -1,6 +1,6 @@
 unit uFrameInfo;
 
-{ 本机信息框架（V0.9：设置页树分支 + Frame 架构）
+{ 本机信息框架（V1.0：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameInfo.dfm 中创建；信息采集、提示刷新、复制与常用目录
   右键菜单逻辑全部迁入本 Frame，Toast 通过 OnToast 回调交给主窗体统一显示。 }
 
@@ -28,16 +28,16 @@ type
     lblGatewayCap: TLabel;
     lblListenCap: TLabel;
     lblWebUrlCap: TLabel;
-    edtHostName: TW11TextBox;
-    edtOS: TW11TextBox;
-    edtUser: TW11TextBox;
+    edtHostName: TInlineEdit;
+    edtOS: TInlineEdit;
+    edtUser: TInlineEdit;
     cbxCPU: TW11ComboBox;
-    edtMem: TW11TextBox;
+    edtMem: TInlineEdit;
     cbxIP: TW11ComboBox;
     cbxMAC: TW11ComboBox;
     cbxMask: TW11ComboBox;
     cbxGateway: TW11ComboBox;
-    edtListen: TW11TextBox;
+    edtListen: TInlineEdit;
     edtWebUrl: TInlineEdit;
     btnCopyAllInfo: TW11Button;
     pmInfoCopy: TPopupMenu;
@@ -158,11 +158,11 @@ end;
 
 procedure TFrameInfo.edtInfoClick(Sender: TObject);
 begin
-  // 只读输入框：单击全选文本，方便用户自行 Ctrl+C；绝不自动写剪贴板。
-  if Sender is TEdit then
+  // 信息展示框：单击进入编辑态并全选文本，方便用户自行 Ctrl+C；绝不自动写剪贴板。
+  if Sender is TInlineEdit then
   begin
-    TEdit(Sender).SetFocus;
-    TEdit(Sender).SelectAll;
+    TInlineEdit(Sender).BeginEdit;
+    TInlineEdit(Sender).SelectAll;
   end;
 end;
 
@@ -266,7 +266,7 @@ end;
 procedure TFrameInfo.miCopyInfoItemClick(Sender: TObject);
 var
   Combo: TW11ComboBox;
-  EditCtl: TEdit;
+  EditCtl: TInlineEdit;
 begin
   if pmInfoCopy.PopupComponent is TW11ComboBox then
   begin
@@ -276,9 +276,9 @@ begin
     Clipboard.AsText := Combo.Items[Combo.ItemIndex];
     DoToast('已复制：' + Combo.Items[Combo.ItemIndex]);
   end
-  else if pmInfoCopy.PopupComponent is TEdit then
+  else if pmInfoCopy.PopupComponent is TInlineEdit then
   begin
-    EditCtl := TEdit(pmInfoCopy.PopupComponent);
+    EditCtl := TInlineEdit(pmInfoCopy.PopupComponent);
     Clipboard.AsText := EditCtl.Text;
     DoToast('已复制：' + EditCtl.Text);
   end;

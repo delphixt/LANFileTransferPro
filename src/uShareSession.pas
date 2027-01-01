@@ -1,0 +1,1431 @@
+unit uShareSession;
+
+{ 方案 B：FTP 式共享会话 —— 服务端（发送端共享方）
+  接收端主动连接本端的 TCP 监听端口（默认 DEF_SHARE_PORT），流程：
+    1. 服务端下发 AUTH_CHALLENGE [salt]，客户端回 AUTH_REQ [digest]
+       digest = SHA256(密码 + ':' + salt)，密码不明文传输；
+    2. AUTH_OK 后进入命令循环：LIST / RETR / QUIT，以及按授权开启的
+       STOR（上传）/ MKDIR（新建目录）/ DELE（删除，支持递归删除非空目录）/
+       REN（重命名）；
+    3. 所有路径严格限制在共享目录白名单内（支持同时共享多个目录：每个目录以
+       其文件夹名作为虚拟根下的顶层文件夹，单目录时保持直接列出目录内容），
+       拒绝 '..'、绝对路径、盘符与 reparse point（junction/符号链接）逃逸；
+    4. 权限由 GSettings.SharePerms 位掩码控制（默认仅浏览与下载=只读），
+       写命令逐条校验权限，未授权一律返回 READ_ONLY；
+    5. 文件数据沿用 LANTCP v1.0 的 DATA 帧 + AES-256-GCM 分块加密，
+       nonce = nonceBase(4) + 块偏移(8)，接收端做 SHA-256 整文件终验。
+}
+
+interface
+
+uses
+  Windows, SysUtils, Classes, IdGlobal, IdContext, IdTCPConnection,
+  uD7Compat, uD7Json, uD7IO, uProtocol, uCrypto, uModels, uLog, IdExceptionCore, IdException;
+
+const
+  DEF_SHARE_PORT    = 7879;
+  MAX_SHARE_ENTRIES = 10000;
+  MAX_SHARE_DEPTH   = 64;
+  SHARE_CHUNK_SIZE  = 1024 * 1024;
+
+  CMD_AUTH_CHALLENGE = 'AUTH_CHALLENGE';
+  CMD_AUTH_REQ       = 'AUTH_REQ';
+  CMD_AUTH_OK        = 'AUTH_OK';
+  CMD_AUTH_FAIL      = 'AUTH_FAIL';
+  CMD_LIST           = 'LIST';
+  CMD_LIST_DATA      = 'LIST_DATA';
+  CMD_RETR           = 'RETR';
+  CMD_RETR_OK        = 'RETR_OK';
+  CMD_CHUNK          = 'CHUNK';
+  CMD_RETR_END       = 'RETR_END';
+  CMD_STOR           = 'STOR';
+  CMD_STOR_READY     = 'STOR_READY';
+  CMD_STOR_END       = 'STOR_END';
+  CMD_STOR_OK        = 'STOR_OK';
+  CMD_MKDIR          = 'MKDIR';
+  CMD_MKDIR_OK       = 'MKDIR_OK';
+  CMD_DELE           = 'DELE';
+  CMD_DELE_OK        = 'DELE_OK';
+  CMD_REN            = 'REN';
+  CMD_REN_OK         = 'REN_OK';
+  CMD_QUIT           = 'QUIT';
+  CMD_SHARE_ERROR    = 'SHARE_ERROR';
+  ERR_READ_ONLY      = 'READ_ONLY';
+  ERR_UNAUTHORIZED   = 'UNAUTHORIZED';
+  ERR_PATH_DENIED    = 'PATH_DENIED';
+  ERR_NOT_FOUND      = 'NOT_FOUND';
+  ERR_EXISTS         = 'EXISTS';
+  ERR_BAD_REQUEST    = 'BAD_REQUEST';
+
+type
+  TShareEntry = record
+    Name: string;
+    RelPath: string;
+    IsDir: Boolean;
+    Size: Int64;
+    MTime: string;
+  end;
+  TShareEntryArray = array of TShareEntry;
+
+{ 将 ARel（以 '/' 或 '\' 分隔的相对路径）解析到白名单根目录内。
+  返回 False 表示越界、非法或含 reparse point。ARel = '' 代表根目录本身。 }
+function NormalizeSharePath(const ARoot, ARel: string; out AFull: string): Boolean;
+{ 计算挑战应答摘要 }
+function ShareAuthDigest(const APassword, ASaltHex: string): string;
+{ 供 TIdTCPServer.OnExecute 调用 }
+procedure HandleShareSession(AContext: TIdContext);
+{ 写一条共享会话日志（Protocol='SHARE'），同时进入界面日志环与按天 CSV }
+procedure ShareLog(const AEvent, AResult, AFile: string; ASize: Int64;
+  const ASha, ADetail: string; ALevel: TLogLevel = llInfo);
+{ 权限位转可读文本，如 "浏览+下载+上传" }
+function SharePermsText(APerms: Integer): string;
+
+implementation
+
+uses
+  IdTCPServer;
+
+const
+  INVALID_FILE_ATTRIBUTES = DWORD(-1);
+  FILE_ATTRIBUTE_REPARSE_POINT = $00000400;
+
+function ShareAuthDigest(const APassword, ASaltHex: string): string;
+begin
+  Result := Sha256HexOfString(APassword + ':' + ASaltHex);
+end;
+
+procedure ShareLog(const AEvent, AResult, AFile: string; ASize: Int64;
+  const ASha, ADetail: string; ALevel: TLogLevel);
+var
+  R: TLogRec;
+begin
+  FillChar(R, SizeOf(R), 0);
+  R.Time := Now;
+  R.Level := ALevel;
+  R.Protocol := 'SHARE';
+  R.Event := AEvent;
+  R.Result := AResult;
+  R.FileName := AFile;
+  R.Size := ASize;
+  R.Sha256 := ASha;
+  if (AEvent = 'RETR') or (AEvent = 'STOR') then
+    R.Encrypted := '是'
+  else
+    R.Encrypted := '';
+  R.Progress := '100.0%';
+  R.ServerPath := '';
+  R.ClientPath := '';
+  R.Speed := '';
+  R.Detail := ADetail;
+  LogWrite(R);
+end;
+
+function SharePermsText(APerms: Integer): string;
+begin
+  Result := '浏览';
+  if (APerms and SHARE_PERM_DOWNLOAD) <> 0 then Result := Result + '+下载';
+  if (APerms and SHARE_PERM_UPLOAD) <> 0 then Result := Result + '+上传';
+  if (APerms and SHARE_PERM_OVERWRITE) <> 0 then Result := Result + '+覆盖';
+  if (APerms and SHARE_PERM_MKDIR) <> 0 then Result := Result + '+新建目录';
+  if (APerms and SHARE_PERM_DELETE) <> 0 then Result := Result + '+删除';
+  if (APerms and SHARE_PERM_RENAME) <> 0 then Result := Result + '+重命名';
+end;
+
+function YesNo(ABool: Boolean): string;
+begin
+  if ABool then Result := '是' else Result := '否';
+end;
+
+function IsReparsePoint(const APath: string): Boolean;
+var
+  Attr: DWORD;
+begin
+  Attr := GetFileAttributes(PChar(APath));
+  Result := (Attr <> INVALID_FILE_ATTRIBUTES) and
+    ((Attr and FILE_ATTRIBUTE_REPARSE_POINT) <> 0);
+end;
+
+function PermAllowed(APerm: Integer): Boolean;
+begin
+  Result := (ShareEffectivePerms and APerm) <> 0;
+end;
+
+function PermCaps: string;
+begin
+  Result := 'list';
+  if PermAllowed(SHARE_PERM_DOWNLOAD) then Result := Result + ',retr';
+  if PermAllowed(SHARE_PERM_UPLOAD) then Result := Result + ',stor';
+  if PermAllowed(SHARE_PERM_OVERWRITE) then Result := Result + ',overwrite';
+  if PermAllowed(SHARE_PERM_MKDIR) then Result := Result + ',mkdir';
+  if PermAllowed(SHARE_PERM_DELETE) then Result := Result + ',dele';
+  if PermAllowed(SHARE_PERM_RENAME) then Result := Result + ',ren';
+end;
+
+{ 逐级检查 ARoot 之下每一级路径分量，防止中间目录是 junction/符号链接 }
+function PathComponentsSafe(const ARoot, AFull: string): Boolean;
+var
+  Rel, Cur, Seg: string;
+  P: Integer;
+begin
+  Result := False;
+  if not SameText(Copy(AFull, 1, Length(ARoot)), ARoot) then Exit;
+  if Length(AFull) <= Length(ARoot) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if AFull[Length(ARoot) + 1] <> '\' then Exit;
+  Rel := Copy(AFull, Length(ARoot) + 2, MaxInt);
+  Cur := ARoot;
+  while Rel <> '' do
+  begin
+    P := Pos('\', Rel);
+    if P > 0 then
+    begin
+      Seg := Copy(Rel, 1, P - 1);
+      Rel := Copy(Rel, P + 1, MaxInt);
+    end
+    else
+    begin
+      Seg := Rel;
+      Rel := '';
+    end;
+    if Seg = '' then Continue;
+    Cur := Cur + '\' + Seg;
+    if IsReparsePoint(Cur) then Exit;
+  end;
+  Result := True;
+end;
+
+function NormalizeSharePath(const ARoot, ARel: string; out AFull: string): Boolean;
+var
+  Root, Clean, Expanded, Seg, Rest: string;
+  P, Depth: Integer;
+begin
+  Result := False;
+  AFull := '';
+  if Trim(ARoot) = '' then Exit;
+  if IsReparsePoint(ARoot) then Exit;
+  Root := ExcludeTrailingPathDelimiter(ExpandFileName(ARoot));
+  if (Length(Root) < 3) or (Root[Length(Root)] = '\') then Exit;
+
+  Clean := StringReplace(ARel, '/', '\', [rfReplaceAll]);
+  if (Clean <> '') and ((Clean[1] = '\') or (Pos(':', Clean) > 0)) then Exit;
+
+  Depth := 0;
+  Rest := Clean;
+  while Rest <> '' do
+  begin
+    P := Pos('\', Rest);
+    if P > 0 then
+    begin
+      Seg := Copy(Rest, 1, P - 1);
+      Rest := Copy(Rest, P + 1, MaxInt);
+    end
+    else
+    begin
+      Seg := Rest;
+      Rest := '';
+    end;
+    if Seg = '..' then Exit;
+    if (Seg = '') or (Seg = '.') then
+    begin
+      if (Seg = '') and (Rest <> '') then Exit;
+      Continue;
+    end;
+    if (Seg = 'CON') or (Seg = 'PRN') or (Seg = 'AUX') or (Seg = 'NUL') then Exit;
+    Inc(Depth);
+    if Depth > MAX_SHARE_DEPTH then Exit;
+  end;
+
+  if Clean = '' then
+    Expanded := Root
+  else
+    Expanded := ExpandFileName(Root + '\' + ExcludeTrailingPathDelimiter(Clean));
+  if (Expanded <> Root) and
+     (not SameText(Copy(Expanded, 1, Length(Root) + 1), Root + '\')) then Exit;
+  if IsReparsePoint(Expanded) then Exit;
+  if not PathComponentsSafe(Root, Expanded) then Exit;
+  AFull := Expanded;
+  Result := True;
+end;
+
+{ ---- 多共享目录：别名 -> 物理根目录映射 ---- }
+type
+  TShareRoot = record
+    Alias: string;   // 虚拟根下的顶层文件夹名（默认取目录名）
+    Path: string;    // 真实物理根目录
+  end;
+  TShareRoots = array of TShareRoot;
+
+function SafeAlias(const AName: string): string;
+var
+  I: Integer;
+  C: Char;
+  S: string;
+begin
+  S := '';
+  for I := 1 to Length(AName) do
+  begin
+    C := AName[I];
+    if (C <> '\') and (C <> '/') and (C <> ':') and (C <> '*') and
+       (C <> '?') and (C <> '"') and (C <> '<') and (C <> '>') and (C <> '|') then
+      S := S + C;
+  end;
+  S := Trim(S);
+  while (S <> '') and ((S[Length(S)] = '.') or (S[Length(S)] = ' ')) do
+    SetLength(S, Length(S) - 1);
+  if (S = '') or (S = '.') or (S = '..') then S := 'root';
+  Result := S;
+end;
+
+{ 每次会话开始时按当前设置生成虚拟根列表（跳过已不存在的目录） }
+function LoadShareRoots: TShareRoots;
+var
+  Dirs: TStringArray;
+  I, J, N: Integer;
+  Base, Alias: string;
+  Dup: Boolean;
+begin
+  SetLength(Result, 0);
+  Dirs := ShareRootsArray;
+  N := 0;
+  for I := 0 to High(Dirs) do
+  begin
+    if (not DirectoryExists(Dirs[I])) or IsReparsePoint(Dirs[I]) then Continue;
+    Base := ExtractFileName(ExcludeTrailingPathDelimiter(Dirs[I]));
+    Alias := SafeAlias(Base);
+    // 同名目录（不同盘/路径）自动追加序号，保证虚拟根下唯一
+    Dup := True;
+    while Dup do
+    begin
+      Dup := False;
+      for J := 0 to N - 1 do
+        if SameText(Result[J].Alias, Alias) then
+        begin
+          Dup := True;
+          Alias := SafeAlias(Base) + '_' + IntToStr(N + 1);
+          Break;
+        end;
+    end;
+    SetLength(Result, N + 1);
+    Result[N].Alias := Alias;
+    Result[N].Path := ExcludeTrailingPathDelimiter(ExpandFileName(Dirs[I]));
+    Inc(N);
+  end;
+end;
+
+function RootsCaption(const ARoots: TShareRoots): string;
+var
+  I: Integer;
+begin
+  if Length(ARoots) = 1 then
+    Result := ARoots[0].Alias
+  else
+  begin
+    Result := '';
+    for I := 0 to High(ARoots) do
+    begin
+      if Result <> '' then Result := Result + ' / ';
+      Result := Result + ARoots[I].Alias;
+    end;
+  end;
+end;
+
+{ 把相对路径解析到某个共享根内：
+  多目录时首段为虚拟别名（case-insensitive），其余部分在该根内按
+  NormalizeSharePath 校验；单目录时与旧版完全兼容（无别名前缀）。 }
+function ResolveInRoots(const ARoots: TShareRoots; const ARel: string;
+  out AFull: string; out ARootIdx: Integer; out ASubRel: string): Boolean;
+var
+  Clean, Alias, Rest: string;
+  P, I: Integer;
+begin
+  Result := False;
+  AFull := '';
+  ARootIdx := -1;
+  ASubRel := '';
+  if Length(ARoots) = 0 then Exit;
+  Clean := StringReplace(Trim(ARel), '/', '\', [rfReplaceAll]);
+  if (Clean <> '') and ((Clean[1] = '\') or (Pos(':', Clean) > 0)) then Exit;
+  if Length(ARoots) = 1 then
+  begin
+    ARootIdx := 0;
+    ASubRel := Clean;
+    Result := NormalizeSharePath(ARoots[0].Path, Clean, AFull);
+    Exit;
+  end;
+  // 多目录：空路径表示虚拟根（由调用方单独处理列出别名），其余必须带别名
+  if Clean = '' then Exit;
+  P := Pos('\', Clean);
+  if P > 0 then
+  begin
+    Alias := Copy(Clean, 1, P - 1);
+    Rest := Copy(Clean, P + 1, MaxInt);
+  end
+  else
+  begin
+    Alias := Clean;
+    Rest := '';
+  end;
+  for I := 0 to High(ARoots) do
+    if SameText(ARoots[I].Alias, Alias) then
+    begin
+      ARootIdx := I;
+      ASubRel := Rest;
+      Result := NormalizeSharePath(ARoots[I].Path, Rest, AFull);
+      Exit;
+    end;
+end;
+
+function ValidEntryName(const AName: string): Boolean;
+var
+  Base: string;
+  P, I: Integer;
+begin
+  Result := False;
+  if (AName = '') or (Length(AName) > 255) then Exit;
+  if (AName = '.') or (AName = '..') then Exit;
+  for I := 1 to Length(AName) do
+    if AName[I] in ['\', '/', ':', '*', '?', '"', '<', '>', '|'] then Exit;
+  // Windows 不允许结尾为点或空格；也不接受开头空格
+  if (AName[Length(AName)] = '.') or (AName[Length(AName)] = ' ') or
+     (AName[1] = ' ') then Exit;
+  Base := UpperCase(Copy(AName, 1, Pos('.', AName) - 1 + Ord(Pos('.', AName) = 0) * Length(AName)));
+  if (Base = 'CON') or (Base = 'PRN') or (Base = 'AUX') or (Base = 'NUL') then Exit;
+  if (Length(Base) = 4) and ((Copy(Base, 1, 3) = 'COM') or (Copy(Base, 1, 3) = 'LPT')) and
+     (Base[4] in ['1'..'9']) then Exit;
+  // 去掉首尾空格后仍需非空
+  P := Length(AName);
+  while (P > 0) and (AName[P] = ' ') do Dec(P);
+  Result := P > 0;
+end;
+
+{ 常量时间字符串比较（避免按字节提前返回泄露口令摘要信息） }
+function SafeSameText(const A, B: string): Boolean;
+var
+  I: Integer;
+  Diff: Integer;
+begin
+  Result := False;
+  if Length(A) <> Length(B) then Exit;
+  Diff := 0;
+  for I := 1 to Length(A) do
+    Diff := Diff or (Ord(A[I]) xor Ord(B[I]));
+  Result := Diff = 0;
+end;
+
+procedure SendShareError(IO: TD7IO; const ACode, AMsg: string);
+var
+  J: TJSONObject;
+begin
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_SHARE_ERROR);
+    JsonPutStr(J, 'code', ACode);
+    JsonPutStr(J, 'msg', AMsg);
+    WriteCtrlFrame(IO, J);
+  finally
+    J.Free;
+  end;
+end;
+
+procedure HandleList(IO: TD7IO; const ARoots: TShareRoots; APeer: string; AReq: TJSONObject);
+var
+  Rel, Full, Mask, Name, Ext, RelChild, FullChild, SubRel: string;
+  J, E: TJSONObject;
+  Arr: TJSONArray;
+  SR: TSearchRec;
+  R, Count, DirCount, FileCount, RootIdx, I: Integer;
+  TotalSize: Int64;
+  Truncated: Boolean;
+  DT: TDateTime;
+  Attr: DWORD;
+begin
+  Rel := JsonStr(AReq, 'path');
+  // 多目录共享且请求根路径：返回虚拟根下的各共享目录（别名文件夹）
+  if (Rel = '') and (Length(ARoots) > 1) then
+  begin
+    J := JsonNew;
+    Arr := TJSONArray.Create;
+    try
+      JsonPutStr(J, 'cmd', CMD_LIST_DATA);
+      JsonPutStr(J, 'path', '');
+      for I := 0 to High(ARoots) do
+      begin
+        E := JsonNew;
+        try
+          JsonPutStr(E, 'name', ARoots[I].Alias);
+          JsonPutStr(E, 'path', ARoots[I].Alias);
+          JsonPutBool(E, 'dir', True);
+          JsonPutInt(E, 'size', 0);
+          JsonPutStr(E, 'mtime', '');
+          Arr.Add(E);
+        except
+          E.Free;
+          raise;
+        end;
+      end;
+      JsonPutBool(J, 'truncated', False);
+      JsonPutInt(J, 'count', Length(ARoots));
+      J.AddPair('entries', Arr);
+      WriteCtrlFrame(IO, J);
+      ShareLog('LIST', '成功', '', 0, '',
+        Format('客户端=%s 列出虚拟根（多目录共享）共 %d 个共享目录：%s',
+          [APeer, Length(ARoots), RootsCaption(ARoots)]));
+    finally
+      J.Free;
+    end;
+    Exit;
+  end;
+
+  if not ResolveInRoots(ARoots, Rel, Full, RootIdx, SubRel) then
+  begin
+    SendShareError(IO, ERR_PATH_DENIED, 'Path outside shared root');
+    ShareLog('LIST', '拒绝', Rel, 0, '',
+      Format('客户端=%s 列目录请求越界或非法："%s"（仅允许共享根内路径）',
+        [APeer, Rel]), llWarn);
+    Exit;
+  end;
+  if (not DirectoryExists(Full)) or IsReparsePoint(Full) then
+  begin
+    SendShareError(IO, ERR_NOT_FOUND, 'Directory not found');
+    ShareLog('LIST', '失败', Rel, 0, '',
+      Format('客户端=%s 列目录失败，目录不存在：相对路径="%s" 物理路径=%s',
+        [APeer, Rel, Full]), llWarn);
+    Exit;
+  end;
+
+  J := JsonNew;
+  Arr := TJSONArray.Create;
+  try
+    JsonPutStr(J, 'cmd', CMD_LIST_DATA);
+    JsonPutStr(J, 'path', Rel);
+    Count := 0;
+    DirCount := 0;
+    FileCount := 0;
+    TotalSize := 0;
+    Truncated := False;
+    Mask := IncludeTrailingPathDelimiter(Full) + '*.*';
+    R := FindFirst(Mask, faAnyFile, SR);
+    if R = 0 then
+    try
+      while R = 0 do
+      begin
+        Name := SR.Name;
+        if (Name <> '.') and (Name <> '..') then
+        begin
+          if Count >= MAX_SHARE_ENTRIES then
+          begin
+            Truncated := True;
+            Break;
+          end;
+          FullChild := IncludeTrailingPathDelimiter(Full) + Name;
+          Attr := GetFileAttributes(PChar(FullChild));
+          if (Attr <> INVALID_FILE_ATTRIBUTES) and
+             ((Attr and FILE_ATTRIBUTE_REPARSE_POINT) = 0) then
+          begin
+            if Rel = '' then RelChild := Name
+            else RelChild := Rel + '/' + Name;
+            Ext := '';
+            if SR.Time > 0 then
+            begin
+              DT := FileDateToDateTime(SR.Time);
+              Ext := FormatDateTime('yyyy-mm-dd hh:nn', DT);
+            end;
+            E := JsonNew;
+            try
+              JsonPutStr(E, 'name', Name);
+              JsonPutStr(E, 'path', RelChild);
+              JsonPutBool(E, 'dir', (Attr and FILE_ATTRIBUTE_DIRECTORY) <> 0);
+              JsonPutInt(E, 'size', SR.Size);
+              JsonPutStr(E, 'mtime', Ext);
+              Arr.Add(E);
+            except
+              E.Free;
+              raise;
+            end;
+            if (Attr and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+              Inc(DirCount)
+            else
+            begin
+              Inc(FileCount);
+              Inc(TotalSize, SR.Size);
+            end;
+            Inc(Count);
+          end;
+        end;
+        R := FindNext(SR);
+      end;
+    finally
+      FindClose(SR);
+    end;
+    JsonPutBool(J, 'truncated', Truncated);
+    JsonPutInt(J, 'count', Count);
+    J.AddPair('entries', Arr);
+    WriteCtrlFrame(IO, J);
+    ShareLog('LIST', '成功', Rel, TotalSize, '',
+      Format('客户端=%s 列目录 相对路径="%s" 物理路径=%s 条目=%d（目录 %d / 文件 %d）文件合计=%s 截断=%s',
+        [APeer, Rel, Full, Count, DirCount, FileCount, FormatBytes(TotalSize),
+         YesNo(Truncated)]));
+  finally
+    J.Free;
+  end;
+end;
+
+procedure HandleRetr(IO: TD7IO; const ARoots: TShareRoots; const APassword, APeer: string;
+  const ASalt: TBytes; AReq: TJSONObject);
+var
+  Rel, Full, Sha, NonceB64: string;
+  Offset, ToRead, PlainLen: Integer;
+  FileSize, Sent: Int64;
+  Key: TAesGcmKey;
+  NonceBase, Plain, Cipher: TBytes;
+  FS: TFileStream;
+  Hdr: TJSONObject;
+  ChunkSize, Chunks: Integer;
+  T0: DWORD;
+  RootIdx: Integer;
+  SubRel: string;
+begin
+  Rel := JsonStr(AReq, 'path');
+  Offset := Integer(JsonInt(AReq, 'offset', 0));
+  Full := '';
+  FileSize := 0;
+  Sha := '';
+  if not ResolveInRoots(ARoots, Rel, Full, RootIdx, SubRel) then
+  begin
+    SendShareError(IO, ERR_PATH_DENIED, 'Path outside shared root');
+    ShareLog('RETR', '拒绝', Rel, 0, '',
+      Format('客户端=%s 下载请求越界或非法："%s"', [APeer, Rel]), llWarn);
+    Exit;
+  end;
+  if (not FileExists(Full)) or IsReparsePoint(Full) then
+  begin
+    SendShareError(IO, ERR_NOT_FOUND, 'File not found');
+    ShareLog('RETR', '失败', Rel, 0, '',
+      Format('客户端=%s 下载失败，文件不存在：相对路径="%s" 物理路径=%s',
+        [APeer, Rel, Full]), llWarn);
+    Exit;
+  end;
+  if Offset < 0 then
+  begin
+    SendShareError(IO, ERR_BAD_REQUEST, 'Invalid resume offset');
+    ShareLog('RETR', '失败', Rel, 0, '',
+      Format('客户端=%s 下载失败，续传偏移非法：offset=%d', [APeer, Offset]), llWarn);
+    Exit;
+  end;
+
+  Key := nil;
+  FS := nil;
+  Chunks := 0;
+  Sent := 0;
+  T0 := GetTickCount;
+  try
+    Key := TAesGcmKey.CreateFromPassword(APassword, ASalt);
+    FS := TFileStream.Create(Full, fmOpenRead or fmShareDenyWrite);
+    FileSize := FS.Size;
+    if Offset > FileSize then Offset := Integer(FileSize);
+    Sha := HashSha256HexFile(Full);
+    NonceBase := CryptoRandomBytes(4);
+    NonceB64 := Base64FromBytes(NonceBase);
+    ChunkSize := GSettings.ChunkSize;
+    if (ChunkSize < 16384) or (ChunkSize > 4 * 1024 * 1024) then
+      ChunkSize := SHARE_CHUNK_SIZE;
+
+    ShareLog('RETR', '开始', Rel, FileSize, Sha,
+      Format('客户端=%s 请求下载 相对路径="%s" 物理路径=%s 大小=%s 起始偏移=%d 分块=%d 字节 加密=AES-256-GCM',
+        [APeer, Rel, Full, FormatBytes(FileSize), Offset, ChunkSize]));
+
+    Hdr := JsonNew;
+    try
+      JsonPutStr(Hdr, 'cmd', CMD_RETR_OK);
+      JsonPutStr(Hdr, 'path', Rel);
+      JsonPutInt(Hdr, 'size', FileSize);
+      JsonPutInt(Hdr, 'offset', Offset);
+      JsonPutInt(Hdr, 'chunkSize', ChunkSize);
+      JsonPutStr(Hdr, 'sha256', Sha);
+      JsonPutStr(Hdr, 'nonce', NonceB64);
+      WriteCtrlFrame(IO, Hdr);
+    finally
+      Hdr.Free;
+    end;
+
+    if Offset > 0 then FS.Seek(Offset, soFromBeginning);
+    Sent := Offset;
+    while FS.Position < FileSize do
+    begin
+      ChunkSize := GSettings.ChunkSize;
+      if (ChunkSize < 16384) or (ChunkSize > 4 * 1024 * 1024) then
+        ChunkSize := SHARE_CHUNK_SIZE;
+      ToRead := ChunkSize;
+      if FS.Position + ToRead > FileSize then
+        ToRead := Integer(FileSize - FS.Position);
+      SetLength(Plain, ToRead);
+      PlainLen := FS.Read(Plain[0], ToRead);
+      if PlainLen <= 0 then Break;
+      SetLength(Plain, PlainLen);
+      Cipher := Key.EncryptChunk(Plain, FS.Position - PlainLen, NonceBase);
+      Hdr := JsonNew;
+      try
+        JsonPutStr(Hdr, 'cmd', CMD_CHUNK);
+        JsonPutStr(Hdr, 'path', Rel);
+        JsonPutInt(Hdr, 'offset', FS.Position - PlainLen);
+        JsonPutInt(Hdr, 'plainLen', PlainLen);
+        WriteDataFrame(IO, Hdr, Cipher);
+      finally
+        Hdr.Free;
+      end;
+      Inc(Sent, PlainLen);
+      Inc(Chunks);
+    end;
+
+    Hdr := JsonNew;
+    try
+      JsonPutStr(Hdr, 'cmd', CMD_RETR_END);
+      JsonPutStr(Hdr, 'path', Rel);
+      JsonPutStr(Hdr, 'sha256', Sha);
+      WriteCtrlFrame(IO, Hdr);
+    finally
+      Hdr.Free;
+    end;
+    ShareLog('RETR', '成功', Rel, FileSize, Sha,
+      Format('客户端=%s 下载完成 相对路径="%s" 物理路径=%s 发送=%s/%s 块数=%d 耗时=%d ms 平均速率=%s',
+        [APeer, Rel, Full, FormatBytes(Sent), FormatBytes(FileSize), Chunks,
+         GetTickCount - T0, FormatSpeed(Sent * 1000.0 / (GetTickCount - T0 + 1))]));
+  except
+    on E: Exception do
+    begin
+      ShareLog('RETR', '失败', Rel, FileSize, '',
+        Format('客户端=%s 下载中断 相对路径="%s" 物理路径=%s 已发送=%s 错误=%s: %s',
+          [APeer, Rel, Full, FormatBytes(Sent), E.ClassName, E.Message]), llError);
+      try
+        SendShareError(IO, ERR_BAD_REQUEST, 'Transfer failed');
+      except
+      end;
+    end;
+  end;
+  if FS <> nil then FS.Free;
+  Key.Free;
+end;
+
+{ ---- STOR：客户端上传（AES-256-GCM 分块加密，先写临时文件再原子改名） ---- }
+procedure HandleStor(IO: TD7IO; const ARoots: TShareRoots; const APassword, APeer: string;
+  const ASalt: TBytes; AReq: TJSONObject);
+var
+  Rel, Full, Sha, NonceB64, TmpPath, Parent, Cmd, GotSha: string;
+  Size, Done, Offset, PlainLen: Int64;
+  Key: TAesGcmKey;
+  NonceBase, Plain: TBytes;
+  FS: TFileStream;
+  Hdr, J: TJSONObject;
+  Frame: TRecvFrame;
+  ChunkSize, Chunks: Integer;
+  T0: DWORD;
+  Overwritten: Boolean;
+  RootIdx: Integer;
+  SubRel: string;
+begin
+  Key := nil;
+  FS := nil;
+  TmpPath := '';
+  Rel := '';
+  Full := '';
+  Size := 0;
+  Sha := '';
+  Done := 0;
+  Chunks := 0;
+  Overwritten := False;
+  T0 := GetTickCount;
+  try
+    try
+      Rel := JsonStr(AReq, 'path');
+      Size := JsonInt(AReq, 'size', 0);
+      Sha := LowerCase(JsonStr(AReq, 'sha256'));
+      NonceB64 := JsonStr(AReq, 'nonce');
+
+      if not PermAllowed(SHARE_PERM_UPLOAD) then
+      begin
+        SendShareError(IO, ERR_READ_ONLY, 'Upload not permitted');
+        ShareLog('STOR', '拒绝', Rel, Size, Sha,
+          Format('客户端=%s 上传被拒：共享方未授予上传权限（当前权限：%s）',
+            [APeer, SharePermsText(ShareEffectivePerms)]), llWarn);
+        Exit;
+      end;
+      if (Rel = '') or (not ResolveInRoots(ARoots, Rel, Full, RootIdx, SubRel)) or
+         (SubRel = '') then
+      begin
+        SendShareError(IO, ERR_PATH_DENIED, 'Path outside shared root');
+        ShareLog('STOR', '拒绝', Rel, Size, Sha,
+          Format('客户端=%s 上传被拒：路径越界或非法（仅允许共享根内路径）',
+            [APeer]), llWarn);
+        Exit;
+      end;
+      if DirectoryExists(Full) then
+      begin
+        SendShareError(IO, ERR_BAD_REQUEST, 'Target is a directory');
+        ShareLog('STOR', '失败', Rel, Size, Sha,
+          Format('客户端=%s 上传失败：目标是已存在的目录 物理路径=%s',
+            [APeer, Full]), llWarn);
+        Exit;
+      end;
+      Parent := ExtractFileDir(Full);
+      if (not DirectoryExists(Parent)) or IsReparsePoint(Parent) then
+      begin
+        SendShareError(IO, ERR_NOT_FOUND, 'Parent directory not found');
+        ShareLog('STOR', '失败', Rel, Size, Sha,
+          Format('客户端=%s 上传失败：父目录不存在 物理路径=%s',
+            [APeer, Full]), llWarn);
+        Exit;
+      end;
+      if FileExists(Full) then
+      begin
+        if not PermAllowed(SHARE_PERM_OVERWRITE) then
+        begin
+          SendShareError(IO, ERR_READ_ONLY, 'Overwrite not permitted');
+          ShareLog('STOR', '拒绝', Rel, Size, Sha,
+            Format('客户端=%s 上传被拒：目标文件已存在且共享方未授予覆盖权限（当前权限：%s）物理路径=%s',
+              [APeer, SharePermsText(ShareEffectivePerms), Full]), llWarn);
+          Exit;
+        end;
+        if IsReparsePoint(Full) then
+        begin
+          SendShareError(IO, ERR_PATH_DENIED, 'Invalid target');
+          ShareLog('STOR', '拒绝', Rel, Size, Sha,
+            Format('客户端=%s 上传被拒：目标为 reparse point/符号链接', [APeer]), llWarn);
+          Exit;
+        end;
+        Overwritten := True;
+      end;
+      if Size < 0 then
+      begin
+        SendShareError(IO, ERR_BAD_REQUEST, 'Invalid size');
+        ShareLog('STOR', '失败', Rel, Size, Sha,
+          Format('客户端=%s 上传失败：文件大小非法 size=%d', [APeer, Size]), llWarn);
+        Exit;
+      end;
+      NonceBase := BytesFromBase64(NonceB64);
+      if Length(NonceBase) < 4 then
+      begin
+        SendShareError(IO, ERR_BAD_REQUEST, 'Invalid nonce');
+        ShareLog('STOR', '失败', Rel, Size, Sha,
+          Format('客户端=%s 上传失败：加密 nonce 非法', [APeer]), llWarn);
+        Exit;
+      end;
+
+      Key := TAesGcmKey.CreateFromPassword(APassword, ASalt);
+      TmpPath := Full + '.~sharetmp';
+      if FileExists(TmpPath) then DeleteFile(TmpPath);
+      FS := TFileStream.Create(TmpPath, fmCreate);
+      ChunkSize := GSettings.ChunkSize;
+      if (ChunkSize < 16384) or (ChunkSize > 4 * 1024 * 1024) then
+        ChunkSize := SHARE_CHUNK_SIZE;
+
+      ShareLog('STOR', '开始', Rel, Size, Sha,
+        Format('客户端=%s 请求上传 相对路径="%s" 物理路径=%s 大小=%s 覆盖已有=%s 加密=AES-256-GCM',
+          [APeer, Rel, Full, FormatBytes(Size), YesNo(Overwritten)]));
+
+      Hdr := JsonNew;
+      try
+        JsonPutStr(Hdr, 'cmd', CMD_STOR_READY);
+        JsonPutStr(Hdr, 'path', Rel);
+        JsonPutInt(Hdr, 'chunkSize', ChunkSize);
+        WriteCtrlFrame(IO, Hdr);
+      finally
+        Hdr.Free;
+      end;
+
+      Done := 0;
+      while True do
+      begin
+        Frame := ReadFrame(IO, 300000);
+        J := Frame.Header;
+        try
+          Cmd := FrameCmd(Frame);
+          if (Cmd = CMD_CHUNK) and (Frame.Kind = fkData) then
+          begin
+            Offset := JsonInt(J, 'offset', -1);
+            PlainLen := JsonInt(J, 'plainLen', -1);
+            if (Offset <> Done) or (PlainLen < 0) or (PlainLen > 4 * 1024 * 1024) then
+              raise Exception.Create('Bad chunk offset');
+            if not Key.DecryptChunk(Frame.Payload, Offset, NonceBase, Plain) then
+              raise Exception.Create('Chunk auth failed');
+            if Int64(Length(Plain)) <> PlainLen then
+              raise Exception.Create('Chunk length mismatch');
+            if PlainLen > 0 then FS.WriteBuffer(Plain[0], Integer(PlainLen));
+            Inc(Done, PlainLen);
+            Inc(Chunks);
+            SetLength(Plain, 0);
+            if Done > Size then raise Exception.Create('Size exceeded');
+          end
+          else if Cmd = CMD_STOR_END then
+          begin
+            GotSha := LowerCase(JsonStr(J, 'sha256'));
+            if (JsonInt(J, 'size', -1) <> Size) or (Done <> Size) then
+              raise Exception.Create('Size mismatch');
+            if (GotSha = '') or (Sha = '') or (GotSha <> Sha) then
+              raise Exception.Create('Digest mismatch');
+            Break;
+          end
+          else
+            raise Exception.Create('Unexpected frame: ' + Cmd);
+        finally
+          SetLength(Frame.Payload, 0);
+          J.Free;
+        end;
+      end;
+
+      FS.Free;
+      FS := nil;
+      if LowerCase(HashSha256HexFile(TmpPath)) <> Sha then
+        raise Exception.Create('SHA-256 verify failed');
+      if FileExists(Full) then
+      begin
+        if not PermAllowed(SHARE_PERM_OVERWRITE) then
+          raise Exception.Create('Overwrite not permitted');
+        if not DeleteFile(Full) then
+          raise Exception.Create('Cannot replace target');
+      end;
+      if not RenameFile(TmpPath, Full) then
+        raise Exception.Create('Cannot finalize upload');
+      TmpPath := '';
+
+      Hdr := JsonNew;
+      try
+        JsonPutStr(Hdr, 'cmd', CMD_STOR_OK);
+        JsonPutStr(Hdr, 'path', Rel);
+        JsonPutInt(Hdr, 'size', Size);
+        JsonPutStr(Hdr, 'sha256', Sha);
+        WriteCtrlFrame(IO, Hdr);
+      finally
+        Hdr.Free;
+      end;
+      ShareLog('STOR', '成功', Rel, Size, Sha,
+        Format('客户端=%s 上传完成 相对路径="%s" 物理路径=%s 接收=%s 块数=%d 覆盖已有=%s 耗时=%d ms 平均速率=%s SHA-256 终验通过',
+          [APeer, Rel, Full, FormatBytes(Size), Chunks, YesNo(Overwritten),
+           GetTickCount - T0, FormatSpeed(Size * 1000.0 / (GetTickCount - T0 + 1))]));
+    except
+      on E: Exception do
+      begin
+        if FS <> nil then
+        begin
+          FS.Free;
+          FS := nil;
+        end;
+        if TmpPath <> '' then
+        begin
+          try
+            DeleteFile(TmpPath);
+          except
+          end;
+          TmpPath := '';
+        end;
+        ShareLog('STOR', '失败', Rel, Size, '',
+          Format('客户端=%s 上传中断 相对路径="%s" 物理路径=%s 已接收=%s/%s 块数=%d 错误=%s: %s',
+            [APeer, Rel, Full, FormatBytes(Done), FormatBytes(Size), Chunks,
+             E.ClassName, E.Message]), llError);
+        try
+          SendShareError(IO, ERR_BAD_REQUEST, 'Upload failed: ' + E.Message);
+        except
+        end;
+      end;
+    end;
+  finally
+    if FS <> nil then FS.Free;
+    if TmpPath <> '' then
+    begin
+      try
+        DeleteFile(TmpPath);
+      except
+      end;
+    end;
+    Key.Free;
+  end;
+end;
+
+{ ---- MKDIR：新建单级目录（父目录必须已存在且在根内） ---- }
+procedure HandleMkdir(IO: TD7IO; const ARoots: TShareRoots; APeer: string; AReq: TJSONObject);
+var
+  Rel, Full, Parent: string;
+  Hdr: TJSONObject;
+  RootIdx: Integer;
+  SubRel: string;
+begin
+  if not PermAllowed(SHARE_PERM_MKDIR) then
+  begin
+    SendShareError(IO, ERR_READ_ONLY, 'Create directory not permitted');
+    ShareLog('MKDIR', '拒绝', JsonStr(AReq, 'path'), 0, '',
+      Format('客户端=%s 新建目录被拒：共享方未授予新建文件夹权限（当前权限：%s）',
+        [APeer, SharePermsText(ShareEffectivePerms)]), llWarn);
+    Exit;
+  end;
+  Rel := JsonStr(AReq, 'path');
+  if (Rel = '') or (not ResolveInRoots(ARoots, Rel, Full, RootIdx, SubRel)) or
+     (SubRel = '') then
+  begin
+    SendShareError(IO, ERR_PATH_DENIED, 'Path outside shared root');
+    ShareLog('MKDIR', '拒绝', Rel, 0, '',
+      Format('客户端=%s 新建目录被拒：路径越界或非法', [APeer]), llWarn);
+    Exit;
+  end;
+  if DirectoryExists(Full) or FileExists(Full) then
+  begin
+    SendShareError(IO, ERR_BAD_REQUEST, 'Already exists');
+    ShareLog('MKDIR', '失败', Rel, 0, '',
+      Format('客户端=%s 新建目录失败：目标已存在 物理路径=%s', [APeer, Full]), llWarn);
+    Exit;
+  end;
+  Parent := ExtractFileDir(Full);
+  if (not DirectoryExists(Parent)) or IsReparsePoint(Parent) then
+  begin
+    SendShareError(IO, ERR_NOT_FOUND, 'Parent directory not found');
+    ShareLog('MKDIR', '失败', Rel, 0, '',
+      Format('客户端=%s 新建目录失败：父目录不存在 物理路径=%s', [APeer, Full]), llWarn);
+    Exit;
+  end;
+  if not CreateDir(Full) then
+  begin
+    SendShareError(IO, ERR_BAD_REQUEST, 'Cannot create directory');
+    ShareLog('MKDIR', '失败', Rel, 0, '',
+      Format('客户端=%s 新建目录失败：系统拒绝创建 物理路径=%s', [APeer, Full]), llError);
+    Exit;
+  end;
+  Hdr := JsonNew;
+  try
+    JsonPutStr(Hdr, 'cmd', CMD_MKDIR_OK);
+    JsonPutStr(Hdr, 'path', Rel);
+    WriteCtrlFrame(IO, Hdr);
+  finally
+    Hdr.Free;
+  end;
+  ShareLog('MKDIR', '成功', Rel, 0, '',
+    Format('客户端=%s 新建目录成功 相对路径="%s" 物理路径=%s', [APeer, Rel, Full]));
+end;
+
+{ ---- DELE：删除文件，或删除空目录（禁止删除共享根与 reparse point） ---- }
+{ 递归删除目录树：先删文件与子目录，最后删空目录；不跟随 reparse point（直接拒绝） }
+function DeleteTree(const ADir: string; ADepth: Integer;
+  var AFiles, ADirs: Integer; out AErr: string): Boolean;
+var
+  Mask, Name, Full: string;
+  SR: TSearchRec;
+  R: Integer;
+  Attr: DWORD;
+begin
+  Result := False;
+  if ADepth > MAX_SHARE_DEPTH then
+  begin
+    AErr := '目录层级过深，已拒绝递归删除';
+    Exit;
+  end;
+  Mask := IncludeTrailingPathDelimiter(ADir) + '*.*';
+  R := FindFirst(Mask, faAnyFile, SR);
+  if R <> 0 then
+  begin
+    AErr := '无法枚举目录：' + ADir;
+    Exit;
+  end;
+  try
+    repeat
+      Name := SR.Name;
+      if (Name = '.') or (Name = '..') then Continue;
+      Full := IncludeTrailingPathDelimiter(ADir) + Name;
+      Attr := GetFileAttributes(PChar(Full));
+      if Attr = INVALID_FILE_ATTRIBUTES then
+      begin
+        AErr := '无法读取属性：' + Full;
+        Exit;
+      end;
+      if (Attr and FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
+      begin
+        AErr := '目录内含符号链接/联接点，已拒绝递归删除：' + Full;
+        Exit;
+      end;
+      if (Attr and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+      begin
+        if not DeleteTree(Full, ADepth + 1, AFiles, ADirs, AErr) then Exit;
+      end
+      else
+      begin
+        if (Attr and FILE_ATTRIBUTE_READONLY) <> 0 then
+          SetFileAttributes(PChar(Full), FILE_ATTRIBUTE_NORMAL);
+        if not DeleteFile(Full) then
+        begin
+          AErr := '删除文件失败：' + Full;
+          Exit;
+        end;
+        Inc(AFiles);
+      end;
+    until FindNext(SR) <> 0;
+  finally
+    FindClose(SR);
+  end;
+  if not RemoveDir(ADir) then
+  begin
+    AErr := '删除目录失败（可能被占用或只读）：' + ADir;
+    Exit;
+  end;
+  Inc(ADirs);
+  Result := True;
+end;
+
+{ ---- DELE：删除文件或目录（目录可非空，递归删除；禁止删除共享根与 reparse point） ---- }
+procedure HandleDele(IO: TD7IO; const ARoots: TShareRoots; APeer: string; AReq: TJSONObject);
+var
+  Rel, Full, Kind, Err, SubRel: string;
+  Hdr: TJSONObject;
+  RootIdx, Files, Dirs: Integer;
+begin
+  if not PermAllowed(SHARE_PERM_DELETE) then
+  begin
+    SendShareError(IO, ERR_READ_ONLY, 'Delete not permitted');
+    ShareLog('DELE', '拒绝', JsonStr(AReq, 'path'), 0, '',
+      Format('客户端=%s 删除被拒：共享方未授予删除权限（当前权限：%s）',
+        [APeer, SharePermsText(ShareEffectivePerms)]), llWarn);
+    Exit;
+  end;
+  Rel := JsonStr(AReq, 'path');
+  if (Rel = '') or (not ResolveInRoots(ARoots, Rel, Full, RootIdx, SubRel)) or
+     (SubRel = '') then
+  begin
+    SendShareError(IO, ERR_PATH_DENIED, 'Path outside shared root');
+    ShareLog('DELE', '拒绝', Rel, 0, '',
+      Format('客户端=%s 删除被拒：路径越界或非法（含共享根目录保护）', [APeer]), llWarn);
+    Exit;
+  end;
+  if IsReparsePoint(Full) then
+  begin
+    SendShareError(IO, ERR_PATH_DENIED, 'Invalid target');
+    ShareLog('DELE', '拒绝', Rel, 0, '',
+      Format('客户端=%s 删除被拒：目标为 reparse point/符号链接 物理路径=%s',
+        [APeer, Full]), llWarn);
+    Exit;
+  end;
+
+  Files := 0;
+  Dirs := 0;
+  if FileExists(Full) then
+  begin
+    Kind := '文件';
+    if not DeleteFile(Full) then
+    begin
+      SendShareError(IO, ERR_BAD_REQUEST, 'Delete failed');
+      ShareLog('DELE', '失败', Rel, 0, '',
+        Format('客户端=%s 删除文件失败：系统拒绝删除 物理路径=%s', [APeer, Full]), llError);
+      Exit;
+    end;
+    Inc(Files);
+  end
+  else if DirectoryExists(Full) then
+  begin
+    Kind := '目录（含全部内容）';
+    Err := '';
+    if not DeleteTree(Full, 0, Files, Dirs, Err) then
+    begin
+      SendShareError(IO, ERR_BAD_REQUEST, Err);
+      ShareLog('DELE', '失败', Rel, 0, '',
+        Format('客户端=%s 删除目录失败：%s 计划删除文件=%d 目录=%d 物理路径=%s',
+          [APeer, Err, Files, Dirs, Full]), llError);
+      Exit;
+    end;
+  end
+  else
+  begin
+    SendShareError(IO, ERR_NOT_FOUND, 'Not found');
+    ShareLog('DELE', '失败', Rel, 0, '',
+      Format('客户端=%s 删除失败：目标不存在 物理路径=%s', [APeer, Full]), llWarn);
+    Exit;
+  end;
+
+  Hdr := JsonNew;
+  try
+    JsonPutStr(Hdr, 'cmd', CMD_DELE_OK);
+    JsonPutStr(Hdr, 'path', Rel);
+    JsonPutInt(Hdr, 'files', Files);
+    JsonPutInt(Hdr, 'dirs', Dirs);
+    WriteCtrlFrame(IO, Hdr);
+  finally
+    Hdr.Free;
+  end;
+  ShareLog('DELE', '成功', Rel, 0, '',
+    Format('客户端=%s 删除%s成功 相对路径="%s" 物理路径=%s 删除文件=%d 删除目录=%d',
+      [APeer, Kind, Rel, Full, Files, Dirs]));
+end;
+
+{ ---- REN：同目录内重命名（文件或目录），新名字禁止包含路径分隔符与非法字符 ---- }
+procedure HandleRen(IO: TD7IO; const ARoots: TShareRoots; APeer: string; AReq: TJSONObject);
+var
+  Rel, Full, NewName, NewFull, NewRel, SubRel, ErrId: string;
+  Hdr: TJSONObject;
+  RootIdx, P: Integer;
+begin
+  if not PermAllowed(SHARE_PERM_RENAME) then
+  begin
+    SendShareError(IO, ERR_READ_ONLY, 'Rename not permitted');
+    ShareLog('REN', '拒绝', JsonStr(AReq, 'path'), 0, '',
+      Format('客户端=%s 重命名被拒：共享方未授予重命名权限（当前权限：%s）',
+        [APeer, SharePermsText(ShareEffectivePerms)]), llWarn);
+    Exit;
+  end;
+  Rel := JsonStr(AReq, 'path');
+  NewName := Trim(JsonStr(AReq, 'name'));
+  if (Rel = '') or (not ResolveInRoots(ARoots, Rel, Full, RootIdx, SubRel)) or
+     (SubRel = '') then
+  begin
+    SendShareError(IO, ERR_PATH_DENIED, 'Path outside shared root');
+    ShareLog('REN', '拒绝', Rel, 0, '',
+      Format('客户端=%s 重命名被拒：路径越界或非法（共享根不可重命名）', [APeer]), llWarn);
+    Exit;
+  end;
+  if not ValidEntryName(NewName) then
+  begin
+    SendShareError(IO, ERR_BAD_REQUEST, 'Illegal name');
+    ShareLog('REN', '拒绝', Rel, 0, '',
+      Format('客户端=%s 重命名被拒：新名称非法（"%s"）', [APeer, NewName]), llWarn);
+    Exit;
+  end;
+  if (not FileExists(Full)) and (not DirectoryExists(Full)) then
+  begin
+    SendShareError(IO, ERR_NOT_FOUND, 'Not found');
+    ShareLog('REN', '失败', Rel, 0, '',
+      Format('客户端=%s 重命名失败：源不存在 物理路径=%s', [APeer, Full]), llWarn);
+    Exit;
+  end;
+  if IsReparsePoint(Full) then
+  begin
+    SendShareError(IO, ERR_PATH_DENIED, 'Invalid target');
+    ShareLog('REN', '拒绝', Rel, 0, '',
+      Format('客户端=%s 重命名被拒：目标是符号链接/联接点 物理路径=%s', [APeer, Full]), llWarn);
+    Exit;
+  end;
+  NewFull := ExtractFileDir(Full) + '\' + NewName;
+  if NewFull = Full then
+  begin
+    // 名称未变：直接返回成功（幂等）
+    NewRel := Rel;
+  end
+  else
+  begin
+    if (FileExists(NewFull)) or (DirectoryExists(NewFull)) then
+    begin
+      SendShareError(IO, ERR_EXISTS, 'Target already exists');
+      ShareLog('REN', '失败', Rel, 0, '',
+        Format('客户端=%s 重命名失败：目标名称已存在 新名称="%s" 物理路径=%s',
+          [APeer, NewName, NewFull]), llWarn);
+      Exit;
+    end;
+    if not PathComponentsSafe(ExcludeTrailingPathDelimiter(ExpandFileName(ARoots[RootIdx].Path)), NewFull) then
+    begin
+      SendShareError(IO, ERR_PATH_DENIED, 'Path outside shared root');
+      ShareLog('REN', '拒绝', Rel, 0, '',
+        Format('客户端=%s 重命名被拒：目标路径越界或含链接 物理路径=%s', [APeer, NewFull]), llWarn);
+      Exit;
+    end;
+    if not RenameFile(Full, NewFull) then
+    begin
+      SendShareError(IO, ERR_BAD_REQUEST, 'Rename failed');
+      ShareLog('REN', '失败', Rel, 0, '',
+        Format('客户端=%s 重命名失败：系统拒绝改名（可能被占用） 物理路径=%s -> %s',
+          [APeer, Full, NewFull]), llError);
+      Exit;
+    end;
+    // 计算新的相对路径（保留所在目录前缀）
+    P := LastDelimiter('\/', Rel);
+    if P > 0 then
+      NewRel := Copy(Rel, 1, P) + NewName
+    else
+      NewRel := NewName;
+  end;
+  Hdr := JsonNew;
+  try
+    JsonPutStr(Hdr, 'cmd', CMD_REN_OK);
+    JsonPutStr(Hdr, 'path', Rel);
+    JsonPutStr(Hdr, 'newpath', NewRel);
+    JsonPutStr(Hdr, 'name', NewName);
+    WriteCtrlFrame(IO, Hdr);
+  finally
+    Hdr.Free;
+  end;
+  ShareLog('REN', '成功', Rel, 0, '',
+    Format('客户端=%s 重命名成功 相对路径="%s" -> "%s" 物理路径=%s -> %s',
+      [APeer, Rel, NewRel, Full, NewFull]));
+end;
+
+procedure HandleShareSession(AContext: TIdContext);
+var
+  IO: TD7IO;
+  Salt: TBytes;
+  SaltHex, Cmd, Digest, Peer, EndReason: string;
+  Frame: TRecvFrame;
+  J, Resp: TJSONObject;
+  Authed: Boolean;
+  Roots: TShareRoots;
+  T0: DWORD;
+  CmdCount: Integer;
+begin
+  Peer := AContext.Binding.PeerIP + ':' + IntToStr(AContext.Binding.PeerPort);
+  Roots := LoadShareRoots;
+  if (Length(Roots) = 0) or (GSettings.SharePassword = '') then
+  begin
+    ShareLog('CONNECT', '拒绝', '', 0, '',
+      Format('客户端=%s 尝试接入，但共享会话配置不完整（共享目录数=%d 口令长度=%d），已断开',
+        [Peer, Length(Roots), Length(GSettings.SharePassword)]), llWarn);
+    AContext.Connection.Disconnect;
+    Exit;
+  end;
+
+  T0 := GetTickCount;
+  CmdCount := 0;
+  EndReason := '';
+  ShareLog('CONNECT', '接入', '', 0, '',
+    Format('客户端=%s 建立共享会话连接（共享目录 %d 个：%s，权限=%s）',
+      [Peer, Length(Roots), RootsCaption(Roots), SharePermsText(ShareEffectivePerms)]));
+
+  IO := TD7IO.Create(AContext.Connection.IOHandler);
+  Salt := CryptoRandomBytes(CNG_SALT_LEN);
+  SaltHex := Base64FromBytes(Salt);
+  Authed := False;
+  try
+    Resp := JsonNew;
+    try
+      JsonPutStr(Resp, 'cmd', CMD_AUTH_CHALLENGE);
+      JsonPutStr(Resp, 'salt', SaltHex);
+      JsonPutStr(Resp, 'caps', 'auth');
+      JsonPutInt(Resp, 'chunkSize', GSettings.ChunkSize);
+      WriteCtrlFrame(IO, Resp);
+    finally
+      Resp.Free;
+    end;
+    ShareLog('AUTH', '挑战', '', 0, '',
+      Format('已向客户端=%s 下发认证挑战（salt=%d 字节，SHA-256 挑战应答，口令不以明文传输）',
+        [Peer, Length(Salt)]));
+
+    while True do
+    begin
+      Frame := ReadFrame(IO, 120000);
+      J := Frame.Header;
+      if J = nil then
+      begin
+        EndReason := '客户端关闭连接（未再发送控制帧）';
+        Break;
+      end;
+      try
+        Cmd := FrameCmd(Frame);
+        Inc(CmdCount);
+        if not Authed then
+        begin
+          if Cmd <> CMD_AUTH_REQ then
+          begin
+            SendShareError(IO, ERR_UNAUTHORIZED, 'Authentication required');
+            ShareLog('AUTH', '拒绝', '', 0, '',
+              Format('客户端=%s 未认证即发送命令 "%s"，已断开', [Peer, Cmd]), llWarn);
+            EndReason := '未认证即发送命令，被服务端断开';
+            Break;
+          end;
+          Digest := JsonStr(J, 'digest');
+          if not SafeSameText(Digest, ShareAuthDigest(GSettings.SharePassword, SaltHex)) then
+          begin
+            // 认证失败节流：减缓暴力猜测口令的速度
+            Sleep(250);
+            Resp := JsonNew;
+            try
+              JsonPutStr(Resp, 'cmd', CMD_AUTH_FAIL);
+              JsonPutStr(Resp, 'msg', 'Invalid share password');
+              WriteCtrlFrame(IO, Resp);
+            finally
+              Resp.Free;
+            end;
+            ShareLog('AUTH', '拒绝', '', 0, '',
+              Format('客户端=%s 口令认证失败（摘要不匹配），已断开', [Peer]), llWarn);
+            EndReason := '口令认证失败，被服务端断开';
+            Break;
+          end;
+          Authed := True;
+          Resp := JsonNew;
+          try
+            JsonPutStr(Resp, 'cmd', CMD_AUTH_OK);
+            JsonPutStr(Resp, 'root', RootsCaption(Roots));
+            JsonPutInt(Resp, 'rootCount', Length(Roots));
+            if ShareEffectivePerms = SHARE_PERM_DOWNLOAD then
+              JsonPutStr(Resp, 'mode', 'read-only')
+            else
+              JsonPutStr(Resp, 'mode', 'custom');
+            JsonPutInt(Resp, 'perms', ShareEffectivePerms);
+            JsonPutStr(Resp, 'caps', PermCaps);
+            WriteCtrlFrame(IO, Resp);
+          finally
+            Resp.Free;
+          end;
+          ShareLog('AUTH', '成功', '', 0, '',
+            Format('客户端=%s 认证通过 权限位=%d 权限=%s 能力=%s 共享目录(%d)=%s',
+              [Peer, ShareEffectivePerms, SharePermsText(ShareEffectivePerms),
+               PermCaps, Length(Roots), RootsCaption(Roots)]));
+          Continue;
+        end;
+
+        if Cmd = CMD_QUIT then
+        begin
+          EndReason := '客户端主动退出（QUIT）';
+          Break;
+        end;
+        if Cmd = CMD_LIST then
+          HandleList(IO, Roots, Peer, J)
+        else if Cmd = CMD_RETR then
+        begin
+          if not PermAllowed(SHARE_PERM_DOWNLOAD) then
+          begin
+            SendShareError(IO, ERR_READ_ONLY, 'Download not permitted');
+            ShareLog('RETR', '拒绝', JsonStr(J, 'path'), 0, '',
+              Format('客户端=%s 下载被拒：共享方未授予下载权限（当前权限：%s）',
+                [Peer, SharePermsText(ShareEffectivePerms)]), llWarn);
+          end
+          else
+            HandleRetr(IO, Roots, GSettings.SharePassword, Peer, Salt, J);
+        end
+        else if Cmd = CMD_STOR then
+          HandleStor(IO, Roots, GSettings.SharePassword, Peer, Salt, J)
+        else if Cmd = CMD_MKDIR then
+          HandleMkdir(IO, Roots, Peer, J)
+        else if Cmd = CMD_DELE then
+          HandleDele(IO, Roots, Peer, J)
+        else if Cmd = CMD_REN then
+          HandleRen(IO, Roots, Peer, J)
+        else
+        begin
+          SendShareError(IO, ERR_BAD_REQUEST, 'Unknown command: ' + Cmd);
+          ShareLog('CMD', '拒绝', '', 0, '',
+            Format('客户端=%s 发送未知命令 "%s"，已拒绝', [Peer, Cmd]), llWarn);
+        end;
+      finally
+        if Frame.Payload <> nil then SetLength(Frame.Payload, 0);
+        J.Free;
+      end;
+    end;
+  except
+    on E: EIdConnClosedGracefully do
+      EndReason := '客户端正常关闭连接（EOF）';
+    on E: EIdReadTimeout do
+      EndReason := '读取超时（120 秒无新请求）';
+    on E: Exception do
+    begin
+      EndReason := '连接异常: ' + E.ClassName + ': ' + E.Message;
+      ShareLog('ERROR', '异常', '', 0, '',
+        Format('客户端=%s 共享会话异常（已认证=%s）：%s: %s',
+          [Peer, YesNo(Authed), E.ClassName, E.Message]), llError);
+      try
+        if Authed then SendShareError(IO, ERR_BAD_REQUEST, 'Protocol error');
+      except
+      end;
+    end;
+  end;
+  try
+    AContext.Connection.Disconnect;
+  except
+  end;
+  IO.Free;
+  ShareLog('DISCONNECT', '会话结束', '', 0, '',
+    Format('客户端=%s 原因=%s 已认证=%s 命令数=%d 会话时长=%d ms',
+      [Peer, EndReason, YesNo(Authed), CmdCount, GetTickCount - T0]));
+end;
+
+end.

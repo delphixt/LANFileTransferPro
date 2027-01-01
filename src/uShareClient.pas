@@ -1,0 +1,781 @@
+unit uShareClient;
+
+{ 方案 B：FTP 式共享会话 —— 客户端（接收端主动连接共享方）
+  仅依赖 Indy 10 TIdTCPClient + 现有协议/加密单元，不含任何 VCL 调用，
+  可在后台线程中直接运行。
+  写操作（Upload / MkDir / DeletePath / Rename）是否可用由共享方授权（Perms），
+  未授权时服务端返回 READ_ONLY 错误。共享方支持同时共享多个目录：单目录时
+  List('') 直接列出目录内容，多目录时 List('') 返回各共享目录（顶层虚拟文件夹）。
+}
+
+interface
+
+uses
+  Windows, SysUtils, Classes, IdTCPClient, IdGlobal,
+  uD7Compat, uD7Json, uD7IO, uProtocol, uCrypto, uModels, uShareSession, uLog;
+
+type
+  TBrowseProgressProc = procedure(const ARelPath: string;
+    ADone, ATotal: Int64; AData: Pointer);
+
+  EShareClientError = class(Exception);
+
+  TShareClient = class
+  private
+    FHost: string;
+    FPort: Integer;
+    FPassword: string;
+    FClient: TIdTCPClient;
+    FIO: TD7IO;
+    FKey: TAesGcmKey;
+    FSalt: TBytes;
+    FRootName: string;
+    FPerms: Integer;
+    FLastError: string;
+    procedure SendCtrl(AJson: TJSONObject);
+    function ReadCtrl(ATimeoutMS: Integer; out ACmd: string): TJSONObject;
+    function SafeLocalPath(const ALocalDir, ARelPath: string): string;
+    procedure Log(const AEvent, AResult, AFile: string; ASize: Int64;
+      const ASha, ADetail: string; ALevel: TLogLevel = llInfo);
+    procedure ConnectCore;
+    function ListCore(const ARelPath: string; out ATruncated: Boolean): TShareEntryArray;
+    function DownloadCore(const ARelPath, ALocalDir: string;
+      AProgress: TBrowseProgressProc; AData: Pointer): string;
+    function UploadCore(const ARelPath, ALocalFile: string;
+      AProgress: TBrowseProgressProc; AData: Pointer): string;
+    procedure MkDirCore(const ARelPath: string);
+    procedure DeletePathCore(const ARelPath: string);
+    function RenameCore(const ARelPath, ANewName: string): string;
+  public
+    constructor Create(const AHost: string; APort: Integer; const APassword: string);
+    destructor Destroy; override;
+    procedure Connect;
+    procedure Quit;
+    function List(const ARelPath: string; out ATruncated: Boolean): TShareEntryArray;
+    function Download(const ARelPath, ALocalDir: string;
+      AProgress: TBrowseProgressProc; AData: Pointer): string;
+    function Upload(const ARelPath, ALocalFile: string;
+      AProgress: TBrowseProgressProc; AData: Pointer): string;
+    procedure MkDir(const ARelPath: string);
+    procedure DeletePath(const ARelPath: string);
+    function Rename(const ARelPath, ANewName: string): string;
+    property RootName: string read FRootName;
+    property Perms: Integer read FPerms;
+    property LastError: string read FLastError;
+  end;
+
+implementation
+
+constructor TShareClient.Create(const AHost: string; APort: Integer;
+  const APassword: string);
+begin
+  inherited Create;
+  FHost := AHost;
+  FPort := APort;
+  FPassword := APassword;
+  FLastError := '';
+  FRootName := '';
+  FPerms := SHARE_PERM_DOWNLOAD;
+  FIO := nil;
+  FKey := nil;
+  FClient := TIdTCPClient.Create(nil);
+end;
+
+destructor TShareClient.Destroy;
+begin
+  try
+    if FClient <> nil then
+    begin
+      try FClient.Disconnect; except end;
+      FClient.Free;
+    end;
+  except
+  end;
+  FIO.Free;
+  FKey.Free;
+  inherited;
+end;
+
+procedure TShareClient.SendCtrl(AJson: TJSONObject);
+begin
+  WriteCtrlFrame(FIO, AJson);
+end;
+
+function TShareClient.ReadCtrl(ATimeoutMS: Integer; out ACmd: string): TJSONObject;
+var
+  Frame: TRecvFrame;
+begin
+  Result := nil;
+  ACmd := '';
+  Frame := ReadFrame(FIO, ATimeoutMS);
+  if Frame.Kind <> fkControl then
+  begin
+    if Frame.Header <> nil then Frame.Header.Free;
+    SetLength(Frame.Payload, 0);
+    raise EShareClientError.Create('期望控制帧，收到数据帧');
+  end;
+  Result := Frame.Header;
+  if Result <> nil then ACmd := FrameCmd(Frame);
+  SetLength(Frame.Payload, 0);
+end;
+
+procedure TShareClient.ConnectCore;
+var
+  J, Resp: TJSONObject;
+  Cmd, SaltHex: string;
+begin
+  FClient.Host := FHost;
+  FClient.Port := FPort;
+  FClient.ReadTimeout := 300000;
+  FClient.ConnectTimeout := 8000;
+  FClient.Connect;
+  FIO := TD7IO.Create(FClient.IOHandler);
+
+  Resp := ReadCtrl(30000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('未收到认证挑战');
+  try
+    if Cmd <> CMD_AUTH_CHALLENGE then
+      raise EShareClientError.Create('协议不匹配：未收到 AUTH_CHALLENGE');
+    SaltHex := JsonStr(Resp, 'salt');
+    if Length(SaltHex) < 16 then
+      raise EShareClientError.Create('认证盐无效');
+    FSalt := BytesFromBase64(SaltHex);
+    if Length(FSalt) < 8 then
+      raise EShareClientError.Create('认证盐解码失败');
+  finally
+    Resp.Free;
+  end;
+
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_AUTH_REQ);
+    JsonPutStr(J, 'digest', ShareAuthDigest(FPassword, SaltHex));
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+
+  Resp := ReadCtrl(30000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('未收到认证结果');
+  try
+    if Cmd = CMD_AUTH_FAIL then
+    begin
+      FLastError := JsonStr(Resp, 'msg', '共享口令错误');
+      Log('AUTH', '拒绝', '', 0, '',
+        Format('共享方 %s:%d 拒绝了访问口令：%s', [FHost, FPort, FLastError]), llWarn);
+      raise EShareClientError.Create(FLastError);
+    end;
+    if Cmd <> CMD_AUTH_OK then
+    begin
+      FLastError := '认证失败: ' + Cmd;
+      raise EShareClientError.Create(FLastError);
+    end;
+    FRootName := JsonStr(Resp, 'root');
+    FPerms := Integer(JsonInt(Resp, 'perms', SHARE_PERM_DOWNLOAD));
+    if FPerms <= 0 then FPerms := SHARE_PERM_DOWNLOAD;
+    FKey := TAesGcmKey.CreateFromPassword(FPassword, FSalt);
+  finally
+    Resp.Free;
+  end;
+end;
+
+procedure TShareClient.Quit;
+var
+  J: TJSONObject;
+begin
+  if (FIO = nil) or (not FIO.Connected) then Exit;
+  Log('QUIT', '结束', '', 0, '',
+    Format('请求结束与共享方 %s:%d 的共享会话', [FHost, FPort]));
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_QUIT);
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function TShareClient.ListCore(const ARelPath: string;
+  out ATruncated: Boolean): TShareEntryArray;
+var
+  J, Resp, Elem: TJSONObject;
+  Arr: TJSONArray;
+  Cmd, ErrCode, ErrMsg: string;
+  I, N: Integer;
+begin
+  SetLength(Result, 0);
+  ATruncated := False;
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_LIST);
+    JsonPutStr(J, 'path', ARelPath);
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+
+  Resp := ReadCtrl(120000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('目录清单响应为空');
+  try
+    if Cmd = CMD_SHARE_ERROR then
+    begin
+      ErrCode := JsonStr(Resp, 'code');
+      ErrMsg := JsonStr(Resp, 'msg');
+      FLastError := ErrCode + ': ' + ErrMsg;
+      raise EShareClientError.Create(ErrMsg);
+    end;
+    if Cmd <> CMD_LIST_DATA then
+      raise EShareClientError.Create('目录清单命令异常: ' + Cmd);
+    ATruncated := JsonBool(Resp, 'truncated');
+    Arr := nil;
+    // 由 uD7Json 的 GetValue 获取数组
+    if Resp.GetValue('entries') is TJSONArray then
+      Arr := TJSONArray(Resp.GetValue('entries'));
+    if Arr = nil then Exit;
+    N := Arr.Count;
+    SetLength(Result, N);
+    for I := 0 to N - 1 do
+    begin
+      if not (Arr.Items[I] is TJSONObject) then Continue;
+      Elem := TJSONObject(Arr.Items[I]);
+      Result[I].Name := JsonStr(Elem, 'name');
+      Result[I].RelPath := JsonStr(Elem, 'path');
+      Result[I].IsDir := JsonBool(Elem, 'dir');
+      Result[I].Size := JsonInt(Elem, 'size');
+      Result[I].MTime := JsonStr(Elem, 'mtime');
+    end;
+  finally
+    Resp.Free;
+  end;
+end;
+
+function TShareClient.SafeLocalPath(const ALocalDir, ARelPath: string): string;
+var
+  Base, Clean, Full, Seg, Rest: string;
+  P: Integer;
+begin
+  Result := '';
+  Base := ExcludeTrailingPathDelimiter(ExpandFileName(ALocalDir));
+  Clean := StringReplace(ARelPath, '/', '\', [rfReplaceAll]);
+  if (Clean = '') or (Clean[1] = '\') or (Pos(':', Clean) > 0) then Exit;
+  Rest := Clean;
+  while Rest <> '' do
+  begin
+    P := Pos('\', Rest);
+    if P > 0 then
+    begin
+      Seg := Copy(Rest, 1, P - 1);
+      Rest := Copy(Rest, P + 1, MaxInt);
+    end
+    else
+    begin
+      Seg := Rest;
+      Rest := '';
+    end;
+    if (Seg = '') or (Seg = '.') or (Seg = '..') then Exit;
+  end;
+  Full := ExpandFileName(Base + '\' + Clean);
+  if not SameText(Copy(Full, 1, Length(Base) + 1), Base + '\') then Exit;
+  Result := Full;
+end;
+
+function TShareClient.DownloadCore(const ARelPath, ALocalDir: string;
+  AProgress: TBrowseProgressProc; AData: Pointer): string;
+var
+  J, Resp, Hdr: TJSONObject;
+  Cmd, ErrMsg, Sha, NonceB64, LocalPath: string;
+  NonceBase, Plain: TBytes;
+  Frame: TRecvFrame;
+  FileSize, Done: Int64;
+  Ok: Boolean;
+  FS: TFileStream;
+begin
+  Result := '';
+  LocalPath := SafeLocalPath(ALocalDir, ARelPath);
+  if LocalPath = '' then
+    raise EShareClientError.Create('非法本地保存路径');
+
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_RETR);
+    JsonPutStr(J, 'path', ARelPath);
+    JsonPutInt(J, 'offset', 0);
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+
+  Resp := ReadCtrl(120000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('文件响应为空');
+  try
+    if Cmd = CMD_SHARE_ERROR then
+    begin
+      ErrMsg := JsonStr(Resp, 'msg');
+      FLastError := ErrMsg;
+      raise EShareClientError.Create(ErrMsg);
+    end;
+    if Cmd <> CMD_RETR_OK then
+      raise EShareClientError.Create('文件响应异常: ' + Cmd);
+    FileSize := JsonInt(Resp, 'size');
+    Sha := JsonStr(Resp, 'sha256');
+    NonceB64 := JsonStr(Resp, 'nonce');
+  finally
+    Resp.Free;
+  end;
+  NonceBase := BytesFromBase64(NonceB64);
+
+  ForceDirectories(ExtractFilePath(LocalPath));
+  FS := TFileStream.Create(LocalPath, fmCreate);
+  try
+    Done := 0;
+    Ok := False;
+    while True do
+    begin
+      Frame := ReadFrame(FIO, 300000);
+      Hdr := Frame.Header;
+      if Hdr = nil then
+      begin
+        SetLength(Frame.Payload, 0);
+        Break;
+      end;
+      try
+        Cmd := FrameCmd(Frame);
+        if (Cmd = CMD_CHUNK) and (Frame.Kind = fkData) then
+        begin
+          if not FKey.DecryptChunk(Frame.Payload,
+               JsonInt(Hdr, 'offset'), NonceBase, Plain) then
+            raise EShareClientError.Create('AES-GCM 认证标签校验失败: ' + ARelPath);
+          if Length(Plain) > 0 then
+            FS.WriteBuffer(Plain[0], Length(Plain));
+          Inc(Done, Length(Plain));
+          if Assigned(AProgress) then AProgress(ARelPath, Done, FileSize, AData);
+        end
+        else if Cmd = CMD_RETR_END then
+        begin
+          if not SameText(JsonStr(Hdr, 'sha256'), Sha) then
+            raise EShareClientError.Create('服务端终验摘要不一致');
+          Ok := True;
+          Break;
+        end
+        else if Cmd = CMD_SHARE_ERROR then
+          raise EShareClientError.Create(JsonStr(Hdr, 'msg', '服务端错误'));
+      finally
+        SetLength(Frame.Payload, 0);
+        SetLength(Plain, 0);
+        Hdr.Free;
+      end;
+    end;
+    if not Ok then
+      raise EShareClientError.Create('文件传输提前中断: ' + ARelPath);
+  finally
+    FS.Free;
+  end;
+  if not SameText(HashSha256HexFile(LocalPath), Sha) then
+  begin
+    DeleteFile(PChar(LocalPath));
+    raise EShareClientError.Create('SHA-256 整文件终验失败: ' + ARelPath);
+  end;
+  Result := LocalPath;
+end;
+
+function TShareClient.UploadCore(const ARelPath, ALocalFile: string;
+  AProgress: TBrowseProgressProc; AData: Pointer): string;
+var
+  J, Resp, Hdr: TJSONObject;
+  Cmd, Sha, NonceB64: string;
+  NonceBase, Plain, Cipher: TBytes;
+  FS: TFileStream;
+  Size, Done, Offset: Int64;
+  ToRead, N, ChunkSize: Integer;
+begin
+  Result := '';
+  if FKey = nil then raise EShareClientError.Create('尚未连接共享会话');
+  if not FileExists(ALocalFile) then
+    raise EShareClientError.Create('本地文件不存在: ' + ALocalFile);
+
+  FS := TFileStream.Create(ALocalFile, fmOpenRead or fmShareDenyWrite);
+  try
+    Size := FS.Size;
+  finally
+    FS.Free;
+  end;
+  Sha := HashSha256HexFile(ALocalFile);
+  NonceBase := CryptoRandomBytes(4);
+  NonceB64 := Base64FromBytes(NonceBase);
+
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_STOR);
+    JsonPutStr(J, 'path', ARelPath);
+    JsonPutInt(J, 'size', Size);
+    JsonPutStr(J, 'sha256', Sha);
+    JsonPutStr(J, 'nonce', NonceB64);
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+
+  Resp := ReadCtrl(120000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('上传响应为空');
+  try
+    if Cmd = CMD_SHARE_ERROR then
+    begin
+      FLastError := JsonStr(Resp, 'msg', '共享方拒绝上传');
+      raise EShareClientError.Create(FLastError);
+    end;
+    if Cmd <> CMD_STOR_READY then
+      raise EShareClientError.Create('上传响应异常: ' + Cmd);
+    ChunkSize := Integer(JsonInt(Resp, 'chunkSize', SHARE_CHUNK_SIZE));
+  finally
+    Resp.Free;
+  end;
+  if (ChunkSize < 16384) or (ChunkSize > 4 * 1024 * 1024) then
+    ChunkSize := SHARE_CHUNK_SIZE;
+
+  FS := TFileStream.Create(ALocalFile, fmOpenRead or fmShareDenyWrite);
+  try
+    Done := 0;
+    while FS.Position < FS.Size do
+    begin
+      ToRead := ChunkSize;
+      if FS.Position + ToRead > FS.Size then
+        ToRead := Integer(FS.Size - FS.Position);
+      SetLength(Plain, ToRead);
+      N := FS.Read(Plain[0], ToRead);
+      if N <= 0 then Break;
+      SetLength(Plain, N);
+      Offset := Done;
+      Cipher := FKey.EncryptChunk(Plain, Offset, NonceBase);
+      Hdr := JsonNew;
+      try
+        JsonPutStr(Hdr, 'cmd', CMD_CHUNK);
+        JsonPutStr(Hdr, 'path', ARelPath);
+        JsonPutInt(Hdr, 'offset', Offset);
+        JsonPutInt(Hdr, 'plainLen', N);
+        WriteDataFrame(FIO, Hdr, Cipher);
+      finally
+        Hdr.Free;
+      end;
+      Inc(Done, N);
+      if Assigned(AProgress) then AProgress(ARelPath, Done, Size, AData);
+    end;
+  finally
+    FS.Free;
+  end;
+
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_STOR_END);
+    JsonPutStr(J, 'path', ARelPath);
+    JsonPutInt(J, 'size', Size);
+    JsonPutStr(J, 'sha256', Sha);
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+
+  Resp := ReadCtrl(120000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('上传完成响应为空');
+  try
+    if Cmd = CMD_SHARE_ERROR then
+    begin
+      FLastError := JsonStr(Resp, 'msg', '共享方拒绝上传');
+      raise EShareClientError.Create(FLastError);
+    end;
+    if Cmd <> CMD_STOR_OK then
+      raise EShareClientError.Create('上传完成响应异常: ' + Cmd);
+  finally
+    Resp.Free;
+  end;
+  Result := ARelPath;
+end;
+
+procedure TShareClient.MkDirCore(const ARelPath: string);
+var
+  J, Resp: TJSONObject;
+  Cmd: string;
+begin
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_MKDIR);
+    JsonPutStr(J, 'path', ARelPath);
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+  Resp := ReadCtrl(120000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('新建目录响应为空');
+  try
+    if Cmd = CMD_SHARE_ERROR then
+    begin
+      FLastError := JsonStr(Resp, 'msg', '共享方拒绝新建目录');
+      raise EShareClientError.Create(FLastError);
+    end;
+    if Cmd <> CMD_MKDIR_OK then
+      raise EShareClientError.Create('新建目录响应异常: ' + Cmd);
+  finally
+    Resp.Free;
+  end;
+end;
+
+procedure TShareClient.DeletePathCore(const ARelPath: string);
+var
+  J, Resp: TJSONObject;
+  Cmd: string;
+begin
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_DELE);
+    JsonPutStr(J, 'path', ARelPath);
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+  Resp := ReadCtrl(120000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('删除响应为空');
+  try
+    if Cmd = CMD_SHARE_ERROR then
+    begin
+      FLastError := JsonStr(Resp, 'msg', '共享方拒绝删除');
+      raise EShareClientError.Create(FLastError);
+    end;
+    if Cmd <> CMD_DELE_OK then
+      raise EShareClientError.Create('删除响应异常: ' + Cmd);
+  finally
+    Resp.Free;
+  end;
+end;
+
+
+function TShareClient.RenameCore(const ARelPath, ANewName: string): string;
+var
+  J, Resp: TJSONObject;
+  Cmd: string;
+begin
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_REN);
+    JsonPutStr(J, 'path', ARelPath);
+    JsonPutStr(J, 'name', ANewName);
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+  Resp := ReadCtrl(120000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('重命名响应为空');
+  try
+    if Cmd = CMD_SHARE_ERROR then
+    begin
+      FLastError := JsonStr(Resp, 'msg', '共享方拒绝重命名');
+      raise EShareClientError.Create(FLastError);
+    end;
+    if Cmd <> CMD_REN_OK then
+      raise EShareClientError.Create('重命名响应异常: ' + Cmd);
+    Result := JsonStr(Resp, 'newpath', ARelPath);
+  finally
+    Resp.Free;
+  end;
+end;
+
+procedure TShareClient.Log(const AEvent, AResult, AFile: string; ASize: Int64;
+  const ASha, ADetail: string; ALevel: TLogLevel);
+var
+  R: TLogRec;
+begin
+  FillChar(R, SizeOf(R), 0);
+  R.Time := Now;
+  R.Level := ALevel;
+  R.Protocol := 'SHAREC';
+  R.Event := AEvent;
+  R.Result := AResult;
+  R.FileName := AFile;
+  R.Size := ASize;
+  R.Sha256 := ASha;
+  if (AEvent = 'RETR') or (AEvent = 'STOR') then
+    R.Encrypted := '是'
+  else
+    R.Encrypted := '';
+  R.Progress := '100.0%';
+  R.ServerPath := FHost + ':' + IntToStr(FPort);
+  R.Detail := ADetail;
+  LogWrite(R);
+end;
+
+function CnYesNo(ABool: Boolean): string;
+begin
+  if ABool then Result := '是' else Result := '否';
+end;
+
+procedure TShareClient.Connect;
+begin
+  Log('CONNECT', '连接中', '', 0, '',
+    Format('正在连接共享方 %s:%d（SHA-256 挑战应答认证 + AES-256-GCM 分块加密）',
+      [FHost, FPort]));
+  try
+    ConnectCore;
+    Log('AUTH', '成功', '', 0, '',
+      Format('已连接共享方 %s:%d：共享根=%s 权限位=%d（%s）',
+        [FHost, FPort, FRootName, FPerms, SharePermsText(FPerms)]));
+  except
+    on E: Exception do
+    begin
+      Log('CONNECT', '失败', '', 0, '',
+        Format('连接或认证共享方 %s:%d 失败：%s', [FHost, FPort, E.Message]), llError);
+      raise;
+    end;
+  end;
+end;
+
+function TShareClient.List(const ARelPath: string;
+  out ATruncated: Boolean): TShareEntryArray;
+var
+  I, DirN, FileN: Integer;
+  Total: Int64;
+begin
+  try
+    Result := ListCore(ARelPath, ATruncated);
+  except
+    on E: Exception do
+    begin
+      Log('LIST', '失败', ARelPath, 0, '',
+        Format('列出共享目录 "%s" 失败：%s', [ARelPath, E.Message]), llWarn);
+      raise;
+    end;
+  end;
+  DirN := 0;
+  FileN := 0;
+  Total := 0;
+  for I := 0 to High(Result) do
+    if Result[I].IsDir then
+      Inc(DirN)
+    else
+    begin
+      Inc(FileN);
+      Inc(Total, Result[I].Size);
+    end;
+  Log('LIST', '成功', ARelPath, Total, '',
+    Format('列出共享目录 "%s"：条目=%d（目录 %d / 文件 %d）文件合计=%s 截断=%s',
+      [ARelPath, Length(Result), DirN, FileN, FormatBytes(Total),
+       CnYesNo(ATruncated)]));
+end;
+
+function TShareClient.Download(const ARelPath, ALocalDir: string;
+  AProgress: TBrowseProgressProc; AData: Pointer): string;
+var
+  T0: DWORD;
+  Sz: Int64;
+  Sha: string;
+begin
+  T0 := GetTickCount;
+  Log('RETR', '开始', ARelPath, 0, '',
+    Format('开始下载 "%s" 到本地目录 "%s"（AES-256-GCM 分块解密 + SHA-256 终验）',
+      [ARelPath, ALocalDir]));
+  try
+    Result := DownloadCore(ARelPath, ALocalDir, AProgress, AData);
+    Sz := 0;
+    Sha := '';
+    if FileExists(Result) then
+    begin
+      Sz := TFile.GetSize(Result);
+      Sha := HashSha256HexFile(Result);
+    end;
+    Log('RETR', '成功', ARelPath, Sz, Sha,
+      Format('下载完成 本地文件="%s" 大小=%s 耗时=%d ms 平均速率=%s SHA-256 终验一致',
+        [Result, FormatBytes(Sz), GetTickCount - T0,
+         FormatSpeed(Sz * 1000.0 / (GetTickCount - T0 + 1))]));
+  except
+    on E: Exception do
+    begin
+      Log('RETR', '失败', ARelPath, 0, '',
+        Format('下载 "%s" 失败（本地目录=%s）：%s', [ARelPath, ALocalDir, E.Message]),
+        llError);
+      raise;
+    end;
+  end;
+end;
+
+function TShareClient.Upload(const ARelPath, ALocalFile: string;
+  AProgress: TBrowseProgressProc; AData: Pointer): string;
+var
+  T0: DWORD;
+  Sz: Int64;
+  Sha: string;
+begin
+  T0 := GetTickCount;
+  Sz := 0;
+  Sha := '';
+  if FileExists(ALocalFile) then
+  begin
+    Sz := TFile.GetSize(ALocalFile);
+    Sha := HashSha256HexFile(ALocalFile);
+  end;
+  Log('STOR', '开始', ARelPath, Sz, Sha,
+    Format('开始上传本地文件 "%s" 到共享路径 "%s"（大小=%s，AES-256-GCM 分块加密）',
+      [ALocalFile, ARelPath, FormatBytes(Sz)]));
+  try
+    Result := UploadCore(ARelPath, ALocalFile, AProgress, AData);
+    Log('STOR', '成功', ARelPath, Sz, Sha,
+      Format('上传完成 本地文件="%s" 远端路径="%s" 大小=%s 耗时=%d ms 平均速率=%s',
+        [ALocalFile, ARelPath, FormatBytes(Sz), GetTickCount - T0,
+         FormatSpeed(Sz * 1000.0 / (GetTickCount - T0 + 1))]));
+  except
+    on E: Exception do
+    begin
+      Log('STOR', '失败', ARelPath, Sz, Sha,
+        Format('上传 "%s" 失败：%s', [ALocalFile, E.Message]), llError);
+      raise;
+    end;
+  end;
+end;
+
+procedure TShareClient.MkDir(const ARelPath: string);
+begin
+  try
+    MkDirCore(ARelPath);
+    Log('MKDIR', '成功', ARelPath, 0, '',
+      Format('已在共享方新建目录 "%s"', [ARelPath]));
+  except
+    on E: Exception do
+    begin
+      Log('MKDIR', '失败', ARelPath, 0, '',
+        Format('在共享方新建目录 "%s" 失败：%s', [ARelPath, E.Message]), llWarn);
+      raise;
+    end;
+  end;
+end;
+
+procedure TShareClient.DeletePath(const ARelPath: string);
+begin
+  try
+    DeletePathCore(ARelPath);
+    Log('DELE', '成功', ARelPath, 0, '',
+      Format('已删除共享方路径 "%s"', [ARelPath]));
+  except
+    on E: Exception do
+    begin
+      Log('DELE', '失败', ARelPath, 0, '',
+        Format('删除共享方路径 "%s" 失败：%s', [ARelPath, E.Message]), llWarn);
+      raise;
+    end;
+  end;
+end;
+
+function TShareClient.Rename(const ARelPath, ANewName: string): string;
+begin
+  Log('REN', '开始', ARelPath, 0, '',
+    Format('请求重命名共享方路径 "%s" -> "%s"', [ARelPath, ANewName]));
+  try
+    Result := RenameCore(ARelPath, ANewName);
+    Log('REN', '成功', ARelPath, 0, '',
+      Format('已重命名共享方路径 "%s" -> "%s"', [ARelPath, Result]));
+  except
+    on E: Exception do
+    begin
+      Log('REN', '失败', ARelPath, 0, '',
+        Format('重命名共享方路径 "%s" 失败：%s', [ARelPath, E.Message]), llWarn);
+      raise;
+    end;
+  end;
+end;
+
+end.

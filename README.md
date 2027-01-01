@@ -1,0 +1,72 @@
+﻿# 网驿 · 局域网高速加密传输工具 V0.9（Delphi 7 版 LANFileTransferPro）
+
+一个**单文件、零运行时依赖**的局域网文件/文件夹传输工具：TCP 直连、AES-256-GCM 加密、断点续传、SHA-256 终验、完整保留目录结构；内置网页端与 FTP 式共享会话，支持多共享目录、重命名与递归删除。
+
+- 版本：**V0.9**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
+- 平台：Windows 7 及以上（32 位，RTL/VCL 与第三方组件全部静态链接进单个 EXE）
+- 仓库：仅包含源码与运行/编译必需的说明文档；不含配置、日志、构建产物与本机资料
+
+---
+
+## 主要功能
+
+- **发送端 / 接收端**：拖入文件夹即整棵目录树（含空文件夹）；分块 64KB–32MB 可调；断点续传（`.lfpart` 暂存）；SHA-256 逐文件终验；失败重试 / 跳过 / 导出清单。
+- **加密**：AES-256-GCM 认证加密 + PBKDF2-SHA256 密钥派生；两端加密开关与密码必须一致。
+- **网页端**：内嵌 HTTP 桥（默认 8090），其他设备浏览器直接上传/下载。
+- **共享会话**：口令认证、白名单目录（**支持多个共享目录**，`[Share] Roots` 以 `|` 分隔）、权限位（下载 / 上传 / 覆盖 / 新建 / 删除 / 重命名）。
+- **远端共享页**：右键菜单（接收 / 接收所选 / 上传 / 新建文件夹 / 重命名 / 删除 / 刷新 / 全选 / 全不选 / 展开全部 / 折叠全部 / 断开）；根目录复选框三态全选；目录树与控件随窗口自适应；非空目录可递归删除（需权限）。
+- **设置页**：左侧树状分支 + 右侧 Frame 页面（网络与传输 / 带宽限制 / 安全设置 / 界面与提醒 / 共享会话 / 本机信息 / 关于），底部固定保存/退出栏。
+- **提示组件**：统一使用 StControls 的 `TStToast`；网页地址 `TInlineEdit` 右键菜单提供常用目录（桌面、我的文档、下载、程序目录、接收保存目录、日志目录、共享目录）。
+- **日志**：15 字段 CSV 日志（按天写入 `logs\transfer_YYYYMMDD.csv`）与内存日志页签。
+
+---
+
+## 源码结构
+
+| 路径 | 说明 |
+| --- | --- |
+| `LanFileTransfer.dpr` / `.ico` / `.res` | 主程序、图标与资源 |
+| `src/MainForm.pas/.dfm` | 主窗体：发送端 / 接收端 / 远端共享 / 运行日志 / 速度曲线 / 设置 |
+| `src/uModels.pas` | 数据模型、INI 设置（多共享目录等）、线程安全共享状态 |
+| `src/uSender.pas` / `uReceiver.pas` | 发送线程与接收会话（断点续传、SHA-256 终验） |
+| `src/uProtocol.pas` / `uCrypto.pas` | LANTCP v1.0 帧协议；Windows CNG AES-256-GCM / PBKDF2 |
+| `src/uShareSession.pas` / `uShareClient.pas` | 共享会话服务端与客户端（AUTH/LIST/RETR/STOR/MKDIR/DELE/REN） |
+| `src/uBrowseForm.pas/.dfm` | 远端共享浏览窗体（右键菜单、三态复选、自适应布局） |
+| `src/uWebBridge.pas` | 内嵌网页端 HTTP 桥 |
+| `src/uFrame*.pas/.dfm` | 设置页各分支对应的 Frame 容器（7 个） |
+| `src/uLog.pas` / `uAddTask.pas` / `uMachineInfo.pas` / `uTaskbarProgress.pas` | 日志、后台扫描、本机信息、任务栏进度 |
+| `src/compat/uD7Compat.pas` / `uD7IO.pas` / `uD7Json.pas` | Delphi 7 兼容层（Indy 10 适配、JSON、IO 包装） |
+| `Help/帮助文档.html` | 全中文帮助文档 |
+| `docs/使用说明.md` | 单文件版使用说明 |
+
+---
+
+## 编译（Delphi 7）
+
+1. 依赖组件源码路径需在 Delphi 7 的 Library Path（或命令行 `-U`/`-I`）中：
+   - Delphi 7 自带 RTL/VCL 与 `Imports`
+   - Indy 10.6.3（`Lib\D7`）
+   - W11Components、StControls、CnPack（`Common` / `Crypto`）
+2. 用 Delphi 7 IDE 打开 `LanFileTransfer.dpr` 直接 Build，或命令行（在工程目录执行）：
+
+```bat
+<Delphi7>\Bin\dcc32.exe -B -Q -U"src;src\compat;<Indy10>\Lib\D7;<Delphi7>\Lib;<Delphi7>\Projects\Bpl;<Delphi7>\Components\W11;<StControls>;<CnPack>\Source\Common;<CnPack>\Source\Crypto" -I"src;src\compat;<Delphi7>\Imports;<StControls>;<CnPack>\Source\Common" LanFileTransfer.dpr
+```
+
+3. 输出为工程目录下的 `LanFileTransfer.exe`，单文件静态链接，不依赖外部 BPL/DLL。
+4. 源码与 DFM 为 GBK/CRLF；`LanFileTransfer.res` 已含图标，无需 `brcc32`。
+
+---
+
+## 首次运行
+
+首次运行会在 EXE 同目录生成 `LanFileTransfer.ini`、`logs\`、`Received\`；请将程序放在有写入权限的目录。默认端口：TCP 7878、网页 8090、共享 7879。首次运行若 Windows 防火墙弹窗，请允许「专用网络 / 公用网络」。
+
+> 运行期产物（ini、日志、接收目录、断点暂存）均未纳入仓库，请勿提交含本机路径或口令的配置文件。
+
+---
+
+## 版本要点
+
+- **V0.9**：修复接收端正常接收文件时闪退（兼容哈希表清空/扩容/重插缺陷、接收树空路径递归）；共享会话支持多目录、重命名（`REN`，权限位 `SHARE_PERM_RENAME=32`）与递归删除非空目录；远端共享页增加右键菜单、根节点三态复选框与自适应布局；设置页改为树状分支 + Frame；Toast 改用 StControls `TStToast`，`TInlineEdit` 右键加入常用目录；安全加固（认证失败节流、常量时间摘要比较、路径规范化与 reparse point 防护）。
+- **V0.8.x**：原生页签、页签提醒、加密双向一致性校验、非协议流量静默过滤、发送进度分母稳定、配置类拒绝终止整批等（详见 `Help/帮助文档.html`）。

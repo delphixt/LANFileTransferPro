@@ -1,0 +1,32 @@
+// LanFileTransfer.rc — 项目资源脚本（图标 + 版本信息），用 brcc32 -c936 -l0804 编译生成 LanFileTransfer.res
+// 说明：不要用 Delphi 7 IDE 的“项目选项-版本信息”反复重写 .res（旧 .res 曾被 IDE 合并出重复字符串表，
+//       导致 RLINK32 “Duplicate resource(s)” 与 Internal error: LA30）。修改版本号请改本文件后重新编译：
+//       brcc32 -c936 -l0804 -fo LanFileTransfer.res LanFileTransfer.rc
+1 ICON "LanFileTransfer.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,16,0,0
+PRODUCTVERSION 0,16,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404B0"
+    BEGIN
+      VALUE "FileDescription", "网驿 . 局域网高速加密传输工具"
+      VALUE "FileVersion", "0.16.0.0"
+      VALUE "InternalName", "LanFileTransfer"
+      VALUE "OriginalFilename", "LanFileTransfer.exe"
+      VALUE "ProductName", "网驿 . 局域网高速加密传输工具"
+      VALUE "ProductVersion", "0.16.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x804, 1200
+  END
+END

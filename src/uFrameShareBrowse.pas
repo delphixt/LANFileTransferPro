@@ -1,6 +1,8 @@
 unit uFrameShareBrowse;
 
-{ 方案 B：远端共享浏览与选择性接收 Frame（V0.15，设计期嵌入主窗体 tsShare，接收端主动连接共享方）
+{ 方案 B：远端共享浏览与选择性接收 Frame（V0.16，设计期嵌入主窗体 tsShare，接收端主动连接共享方）
+  V0.16：批量下载单个文件失败不再中断整批，统计成功/失败数并在结束时统一提示；
+         单文件重试由 TShareClient 断线重建会话后重试。
   权限由共享方授权：基础只读（浏览/下载），可选上传、覆盖、新建目录、删除。
   顶部/树/底部三段面板均在 uFrameShareBrowse.dfm 设计期创建，避免缩放时控件重叠；
   底部同时显示「当前文件」与「总进度」两条进度条及右侧百分比；
@@ -58,6 +60,8 @@ type
     FGrandDone, FGrandTotal, FBaseDone: Int64;
     FFiles: TDownloadFileArray;
     FFileCount, FCurIndex: Integer;
+    FFailCount: Integer;      // V0.16：批量下载中失败文件数（单文件失败不再中断整批）
+    FFirstErr: string;
     FLastSyncTick, FSpeedTick, FLogTick: DWORD;
     FSpeedBytes: Int64;
     FSpeedBps: Double;
@@ -541,6 +545,8 @@ begin
               FTotal := 0;
               FGrandDone := 0;
               FLastSyncTick := 0;
+              FFailCount := 0;
+              FFirstErr := '';
               for I := 0 to FFileCount - 1 do
               begin
                 CheckStop;
@@ -551,12 +557,28 @@ begin
                 FGrandDone := FBaseDone;
                 FLastSyncTick := 0;
                 Synchronize(SyncProgress);
-                Client.Download(FFiles[I].Rel, FSaveDir, BrowseProgressCallback, Self);
+                try
+                  Client.Download(FFiles[I].Rel, FSaveDir, BrowseProgressCallback, Self);
+                except
+                  on E: EShareCancelled do raise;
+                  on E: EIdException do raise;   // 连接级错误：终止整批并提示重新连接
+                  on E: Exception do
+                  begin
+                    { V0.16：单文件失败（GCM 校验/摘要不一致/服务端拒绝等）继续下一个文件，
+                      旧实现一失败就跳出循环，剩余文件全部被放弃。 }
+                    Inc(FFailCount);
+                    if FFirstErr = '' then FFirstErr := E.Message;
+                  end;
+                end;
                 Inc(FBaseDone, FTotal);
                 FGrandDone := FBaseDone;
               end;
               if FGrandTotal > 0 then FGrandDone := FGrandTotal;
               Synchronize(SyncProgress);
+              if FFailCount > 0 then
+                raise EShareClientError.CreateFmt(
+                  '批量接收部分失败：成功 %d 个，失败 %d 个（共 %d 个）；首个错误：%s',
+                  [FFileCount - FFailCount, FFailCount, FFileCount, FFirstErr]);
             end;
           end;
         bwUpload:

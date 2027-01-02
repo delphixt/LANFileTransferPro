@@ -2,6 +2,9 @@ unit MainForm;
 
 { 主窗体：发送 / 接收 / 远端共享 / 运行日志 / 曲线 / 设置 + 菜单 + 状态栏
   设计期组件全部布置在 MainForm.dfm 中，代码不做任何界面控件创建（仅设值与刷新）。
+  V0.16：修复“未启用加密仍报密码校验失败”“常规发送 HELLO 风暴”“共享下载重试必败”“接收端页签重绘残留”；
+  uModels.ShareKeyPassword 不再混入传输密码；共享客户端失败重连重建会话；AES-GCM nonce 改会话内递增序号；
+  页面切换 pgcMainChange 末尾 RedrawWindow 强制重绘；资源改由 LanFileTransfer.rc 经 brcc32 生成（修复 LA30）。
   V0.15：Forms.MainFormOnTaskbar=True 修复任务栏预览成弹窗；共享会话日志延迟记账+探测节流根治风暴；
   状态栏第 7 段共享监听反馈；共享页口令显示/隐藏；保存目录右键常用目录一级；AppException 防 OOM 弹窗。
   V0.14：共享下载改为 probe 探测 + 按需传输（同内容重名零数据块跳过）；状态栏/日志/重名提示沿用 V0.13。
@@ -1732,6 +1735,16 @@ begin
     采样在其他页签下继续记录，返回本页时重绘已积累的曲线。 }
   if pgcMain.ActivePage = tsChart then
     pbChartPaint(imgChart);
+
+  { V0.16：切换页签后强制整页重绘。Delphi 7 的 TPageControl 在隐藏旧页/显示新页时，
+    新页中未被子控件覆盖的背景区域不会再收到 WM_PAINT，旧页像素残留在屏幕上
+    （实测：设置页 → 接收端后，接收端空白区仍显示设置树与参数输入框）。 }
+  if (pgcMain.ActivePage <> nil) and pgcMain.ActivePage.HandleAllocated then
+  begin
+    InvalidateRect(pgcMain.ActivePage.Handle, nil, True);
+    RedrawWindow(pgcMain.ActivePage.Handle, nil, 0,
+      RDW_ERASE or RDW_INVALIDATE or RDW_ALLCHILDREN or RDW_FRAME or RDW_UPDATENOW);
+  end;
 end;
 
 { V0.8 原生页签提醒：
@@ -3864,18 +3877,23 @@ end;
 
 procedure TMainForm.tcpShareExecute(AContext: TIdContext);
 begin
-  HandleShareSession(AContext);
   // V0.15：Indy10 的 TIdTCPServer.DoExecute 会在 Connection.Connected 仍为真时循环重入 OnExecute。
   // 由于 Connected 只要 IOHandler.InputBuffer 还有残留字节就返回 True（即使套接字已关闭），
   // 必须在会话结束后强制清空缓冲并关闭 IOHandler，确保每个 TCP 连接只处理一次会话，
   // 彻底杜绝“断开/连接/断开/连接”日志风暴与重复握手。
+  // V0.16：HandleShareSession 抛出异常时也必须执行清理（旧实现 try 只在正常返回后执行，
+  // 异常路径会把带残留缓冲的连接交还 Indy，继续重入 OnExecute）。
   try
-    if AContext.Connection.IOHandler <> nil then
-    begin
-      AContext.Connection.IOHandler.InputBuffer.Clear;
-      AContext.Connection.IOHandler.Close;
+    HandleShareSession(AContext);
+  finally
+    try
+      if AContext.Connection.IOHandler <> nil then
+      begin
+        AContext.Connection.IOHandler.InputBuffer.Clear;
+        AContext.Connection.IOHandler.Close;
+      end;
+    except
     end;
-  except
   end;
 end;
 

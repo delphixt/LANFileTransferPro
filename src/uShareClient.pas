@@ -5,6 +5,9 @@ unit uShareClient;
   可在后台线程中直接运行。
   写操作（Upload / MkDir / DeletePath / Rename）是否可用由共享方授权（Perms），
   未授权时服务端返回 READ_ONLY 错误。共享方支持同时共享多个目录：单目录时
+  V0.16：Download 任一次重试失败先 DisconnectCore 断开旧连接并清理残留数据帧，
+  下次重试强制重建会话（修复重试时“期望控制帧，收到数据帧”与 GCM 标签校验失败）；
+  上传 nonce 改会话内单调递增 4 字节序号，避免随机 nonce 生日碰撞。
   V0.14：下载先发 probe 探测元数据，本地已有同名同内容文件时跳过整文件传输。
   List('') 直接列出目录内容，多目录时 List('') 返回各共享目录（顶层虚拟文件夹）。
 }
@@ -37,7 +40,9 @@ type
     FLastError: string;
     FCancelProc: TShareCancelProc;
     FCancelData: Pointer;
+    FNonceSeq: Cardinal;      // V0.16：会话内上传文件 nonce 前缀单调递增，杜绝随机碰撞
     procedure CheckCancelled;
+    procedure DisconnectCore;
     procedure SendCtrl(AJson: TJSONObject);
     function ReadCtrl(ATimeoutMS: Integer; out ACmd: string): TJSONObject;
     function SafeLocalPath(const ALocalDir, ARelPath: string): string;
@@ -86,6 +91,7 @@ begin
   FPerms := SHARE_PERM_DOWNLOAD;
   FIO := nil;
   FKey := nil;
+  FNonceSeq := 0;
   FClient := TIdTCPClient.Create(nil);
   // V0.14：关闭 Nagle，降低控制命令与探测应答的往返延迟
   FClient.UseNagle := False;
@@ -139,6 +145,29 @@ begin
   Result := Frame.Header;
   if Result <> nil then ACmd := FrameCmd(Frame);
   SetLength(Frame.Payload, 0);
+end;
+
+procedure TShareClient.DisconnectCore;
+begin
+  // V0.16：彻底丢弃当前共享会话（含半截数据流/旧会话密钥），重连时重新认证派生新密钥
+  try
+    if FClient <> nil then FClient.Disconnect;
+  except
+  end;
+  if FIO <> nil then
+  begin
+    FIO.Free;
+    FIO := nil;
+  end;
+  if FKey <> nil then
+  begin
+    FKey.Free;
+    FKey := nil;
+  end;
+  SetLength(FSalt, 0);
+  FRootName := '';
+  FPerms := SHARE_PERM_DOWNLOAD;
+  FNonceSeq := 0;
 end;
 
 procedure TShareClient.ConnectCore;
@@ -561,7 +590,14 @@ begin
     FS.Free;
   end;
   Sha := HashSha256HexFile(ALocalFile);
-  NonceBase := CryptoRandomBytes(4);
+  { V0.16：改为会话内单调递增的 4 字节文件序号作为 nonce 前缀（不再用 4 字节随机数），
+    同一会话密钥下每个文件 nonce 前缀唯一，避免约 2^16 个文件后随机碰撞导致 GCM 复用。 }
+  Inc(FNonceSeq);
+  SetLength(NonceBase, 4);
+  NonceBase[0] := Byte((FNonceSeq shr 24) and $FF);
+  NonceBase[1] := Byte((FNonceSeq shr 16) and $FF);
+  NonceBase[2] := Byte((FNonceSeq shr 8) and $FF);
+  NonceBase[3] := Byte(FNonceSeq and $FF);
   NonceB64 := Base64FromBytes(NonceBase);
 
   J := JsonNew;
@@ -872,12 +908,22 @@ begin
     begin
       Inc(Attempt);
       try
+        // V0.16：若上一次失败后连接已被丢弃，先重建共享会话（重新 AUTH + 派生会话密钥）
+        if (FIO = nil) or (not FIO.Connected) then
+        begin
+          DisconnectCore;
+          Connect;
+        end;
         Result := DownloadCore(ARelPath, ALocalDir, AProgress, AData);
         Break;
       except
         on E: EShareCancelled do raise;
         on E: Exception do
         begin
+          { V0.16：失败后必须重建会话。旧实现直接在原连接上重试：GCM 校验失败时
+            服务端仍在继续发送该文件剩余数据块，下一次 RETR 读到的是上一文件的残留
+            数据帧，必然报“期望控制帧，收到数据帧”，重试永远不可能成功。 }
+          DisconnectCore;
           if Attempt > GSettings.RetryCount then
           begin
             Log('RETR', '失败', ARelPath, 0, '',
@@ -885,9 +931,9 @@ begin
             raise;
           end;
           Log('RETR', '重试', ARelPath, 0, '',
-            Format('第 %d 次尝试失败，按「网络与传输」重试次数(%d)自动重试：%s',
+            Format('第 %d 次尝试失败，重建共享会话后重试（共 %d 次）：%s',
               [Attempt, GSettings.RetryCount, E.Message]), llWarn);
-          Sleep(200);
+          Sleep(300);
         end;
       end;
     end;

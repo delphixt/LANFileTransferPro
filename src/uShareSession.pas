@@ -14,6 +14,9 @@ unit uShareSession;
        写命令逐条校验权限，未授权一律返回 READ_ONLY；
     5. 文件数据沿用 LANTCP v1.0 的 DATA 帧 + AES-256-GCM 分块加密，
        nonce = nonceBase(4) + 块偏移(8)，接收端做 SHA-256 整文件终验。
+  V0.16：
+     - RETR 数据帧 nonce 由随机 4 字节改为会话内单调递增序号（AUTH 后从 0 起）；
+     - 共享口令不再拼接本机传输密码（ShareKeyPassword 仅返回共享访问口令）。
   V0.15：
     - 共享服务端在建立会话前识别非本协议的文本探测（HTTP 代理 CONNECT/GET 等），
       直接断开且日志 60 秒节流汇总，根治 127.0.0.1 连接风暴与日志爆炸；
@@ -735,7 +738,7 @@ begin
 end;
 
 procedure HandleRetr(IO: TD7IO; const ARoots: TShareRoots; AKey: TAesGcmKey;
-  const APeer: string; AReq: TJSONObject);
+  const APeer: string; AReq: TJSONObject; var ANonceSeq: Cardinal);
 var
   Rel, Full, Sha, NonceB64: string;
   Offset, ToRead, PlainLen: Integer;
@@ -792,7 +795,15 @@ begin
     FileSize := FS.Size;
     if Offset > FileSize then Offset := Integer(FileSize);
     Sha := CachedSha256ForFile(Full, FileSize);
-    NonceBase := CryptoRandomBytes(4);
+    { V0.16：nonce 前缀改为会话内单调递增序号（4 字节大端），同一会话密钥下
+      每个文件前缀唯一；旧实现每文件随机 4 字节，约 2^16 个文件即出现生日碰撞，
+      相同密钥下 nonce 复用会破坏 AES-GCM 机密性与认证性。 }
+    Inc(ANonceSeq);
+    SetLength(NonceBase, 4);
+    NonceBase[0] := Byte((ANonceSeq shr 24) and $FF);
+    NonceBase[1] := Byte((ANonceSeq shr 16) and $FF);
+    NonceBase[2] := Byte((ANonceSeq shr 8) and $FF);
+    NonceBase[3] := Byte(ANonceSeq and $FF);
     NonceB64 := Base64FromBytes(NonceBase);
     ChunkSize := GSettings.ChunkSize;
     if (ChunkSize < 16384) or (ChunkSize > 4 * 1024 * 1024) then
@@ -1507,8 +1518,10 @@ var
   CmdCount: Integer;
   SessionLogged: Boolean;
   SuppressLog: Boolean;
+  NonceSeq: Cardinal;
 begin
   Peer := AContext.Binding.PeerIP + ':' + IntToStr(AContext.Binding.PeerPort);
+  NonceSeq := 0;
   // V0.15：不再在握手前阻塞探测；改为“延迟记账”——只有收到合法协议帧才记录 CONNECT/AUTH，
   // 未收到任何协议帧就断开/文本帧长度非法的连接一律按探测静默丢弃并节流汇总，
   // 从根上消除代理/扫描导致的 CONNECT/DISCONNECT 日志风暴。
@@ -1650,7 +1663,7 @@ begin
                 [Peer, SharePermsText(ShareEffectivePerms)]), llWarn);
           end
           else
-            HandleRetr(IO, Roots, SessionKey, Peer, J);
+            HandleRetr(IO, Roots, SessionKey, Peer, J, NonceSeq);
         end
         else if Cmd = CMD_STOR then
           HandleStor(IO, Roots, SessionKey, Peer, J)

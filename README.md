@@ -1,8 +1,8 @@
-﻿# 网驿 · 局域网高速加密传输工具 V0.15（Delphi 7 版 LANFileTransferPro）
+﻿# 网驿 · 局域网高速加密传输工具 V0.16（Delphi 7 版 LANFileTransferPro）
 
 一个**单文件、零运行时依赖**的局域网文件/文件夹传输工具：TCP 直连、AES-256-GCM 加密、断点续传、SHA-256 终验、完整保留目录结构；内置网页端与 FTP 式共享会话，支持多共享目录、重命名与递归删除。
 
-- 版本：**V0.15**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
+- 版本：**V0.16**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
 - 平台：Windows 7 及以上（32 位，RTL/VCL 与第三方组件全部静态链接进单个 EXE）
 - 仓库：仅包含源码与运行/编译必需的说明文档；不含配置、日志、构建产物与本机资料
 
@@ -26,7 +26,7 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| `LanFileTransfer.dpr` / `.ico` / `.res` | 主程序、图标与资源 |
+| `LanFileTransfer.dpr` / `.ico` / `.rc` / `.res` | 主程序、图标、资源脚本（`brcc32` 生成 `.res`）与已编译资源 |
 | `src/MainForm.pas/.dfm` | 主窗体：发送端 / 接收端 / 远端共享 / 运行日志 / 速度曲线 / 设置 |
 | `src/uModels.pas` | 数据模型、INI 设置（多共享目录等）、线程安全共享状态 |
 | `src/uSender.pas` / `uReceiver.pas` | 发送线程与接收会话（断点续传、SHA-256 终验） |
@@ -53,7 +53,12 @@
 ```
 
 3. 输出为工程目录下的 `LanFileTransfer.exe`，单文件静态链接，不依赖外部 BPL/DLL。
-4. 源码与 DFM 为 GBK/CRLF；`LanFileTransfer.res` 已含图标，无需 `brcc32`。
+4. 源码与 DFM 为 GBK/CRLF；`LanFileTransfer.res` 由 `LanFileTransfer.rc` 经 `brcc32` 生成（含 BMP 格式多尺寸图标 + V0.16 VERSIONINFO，无 STRINGTABLE，避免 `Duplicate resource(s)` / `Internal error: LA30`）：
+   ```bat
+   <Delphi7>\Bin\brcc32.exe -c936 -l0804 -fo LanFileTransfer.res LanFileTransfer.rc
+   ```
+   图标 `LanFileTransfer.ico` 已转换为 BMP(DIB) 条目格式（Delphi 7 的 `brcc32 5.40` 不识别 PNG 压缩图标）。
+   **不要在 Delphi 7 IDE 的「项目选项 → 版本信息」里重新生成 .res**，否则会覆盖本文件并重新引入重复字符串表/RLINK32 崩溃；改版本请改 `.rc` 后重新执行上述命令。
 
 ---
 
@@ -66,6 +71,19 @@
 ---
 
 ## 版本要点
+
+- **V0.16**（可用性恢复 / 安全 / 资源编译专项）：
+  - **未启用加密仍报“密码校验失败”**：`uSender.DoHandshake` 仅在启用加密且密码非空时才发送 `pwdhash`；`uReceiver` 仅在加密传输且带 `pwdhash` 时才比较；明文传输不再比较口令。
+  - **共享口令不再混入传输密码**：`uModels.ShareKeyPassword` 只返回共享访问口令（`[Share] Password`），不再拼接 `Security.Password`；共享会话与发送端加密开关/传输密码解耦。
+  - **常规发送 HELLO 风暴**：`uSender` 收到配置类拒绝后立即终止整批（`if FatalErr <> '' then Break`），不再每个文件重连握手一次。
+  - **共享下载重试必败**（“期望控制帧，收到数据帧” / AES-GCM 认证失败）：`TShareClient.DisconnectCore` 在重试前断开并清理残留帧，下次重试重建会话与密钥；`uFrameShareBrowse` 批量下载单文件失败不再中断整批，结束时汇总成功/失败数。
+  - **AES-GCM nonce 唯一性**：发送端每文件 nonce 基址改为会话内递增 `FFileSeq`；共享服务端 RETR 与客户端 STOR 改为会话内单调递增 4 字节序号，杜绝 4 字节随机数的生日碰撞风险。
+  - **共享服务端异常重入**：`tcpShareExecute` 将清空缓冲/关闭 IOHandler 的清理放入 `finally`，异常路径同样不会把残留连接交还 Indy 重入 `OnExecute`。
+  - **接收端页签残留**：`pgcMainChange` 末尾对当前页 `InvalidateRect + RedrawWindow(RDW_ERASE|INVALIDATE|ALLCHILDREN|FRAME|UPDATENOW)`，消除 Delphi 7 `TPageControl` 切换后背景不重绘的旧界面残留。
+  - **Delphi 7 编译崩溃**（`[Fatal Error] Internal error: LA30` / `Duplicate resource(s) Type 6 (STRING) ID 65040..65122` / `RLINK32.DLL` 访问冲突）：旧 `LanFileTransfer.res` 损坏且含重复 STRINGTABLE；新建 `LanFileTransfer.rc`（BMP 图标 + VERSIONINFO 0.16.0.0，无字符串表），`brcc32` 重新生成 `LanFileTransfer.res`，`dcc32 -B` 全量编译 0 Error。
+  - **网页端列目录摘要缓存**：`uWebBridge.ShaOfFile` 缓存键补全修改日期（旧键只有当日毫秒时间，跨天同大小修改会命中旧哈希）。
+  - **DFM 中的 `#数字` 说明**：`.dfm` 内的 `#27983#35272…` 是 Delphi 7 文本 DFM 对非 ANSI 字符（中文）的标准编码，不是程序输出；界面运行显示正常，映射见开发文档。
+  - **版本号**：0.15→0.16，`uModels.APP_VERSION = 'V0.16'`、DPR/源码头注释、资源 VERSIONINFO、关于/标题/README 全部同步。
 
 - **V0.15**（稳定性 / 安全 / 日志专项）：
   - 任务栏预览修复：`LanFileTransfer.dpr` 启动时设置 `Forms.MainFormOnTaskbar := True`，主窗体成为任务栏按钮与缩略图宿主，悬停预览显示主窗体本身（不再是被隐藏的 `TApplication` 弹窗），任务栏进度条与 Jump List 同步归属主窗体。

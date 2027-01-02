@@ -16,7 +16,7 @@ uses
 const
   { 版本与协议常量 }
   APP_NAME       = '网驿 . 局域网高速加密传输工具';
-  APP_VERSION    = 'V0.15';
+  APP_VERSION    = 'V0.16';
   PROTO_VERSION  = '1.0';
   DEF_TCP_PORT   = 7878;   // 原生 TCP 协议端口
   DEF_WEB_PORT   = 8090;   // 网页桥接端口（HTTP）
@@ -505,11 +505,12 @@ function ShareKeyPassword(const ASharePass: string): string;
 var
   P: string;
 begin
+  { V0.16：共享会话口令只取「共享访问口令」，不再混入本机「传输密码」。
+    旧实现把本机 Security.Password 拼进共享口令，两端只有同时勾选“启用加密传输”
+    且传输密码完全一致才能建立共享会话，否则报“共享口令错误/认证失败”。 }
   P := ASharePass;
   if P = '' then P := GSettings.SharePassword;
   Result := P;
-  if GSettings.EnableCrypto and (GSettings.Password <> '') then
-    Result := P + '|' + GSettings.Password;
 end;
 
 { ---------- TSendItem ---------- }

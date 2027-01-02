@@ -353,14 +353,16 @@ function ShaOfFile(const AFull: string): string;
 var
   K, Cached: string;
   Sz: Int64;
+  TS: TTimeStamp;
   HasCached: Boolean;
 begin
   Result := '';
   if not TFile.Exists(AFull) then Exit;
   try
     Sz := TFile.GetSize(AFull);
-    K := Format('%s|%d|%d', [LowerCase(AFull), Sz,
-      DateTimeToTimeStamp(TFile.GetLastWriteTime(AFull)).Time]);
+    // V0.16：缓存键必须带完整日期+时间（旧实现只取 Time=当日毫秒数，跨天同大小改动会命中旧哈希）
+    TS := DateTimeToTimeStamp(TFile.GetLastWriteTime(AFull));
+    K := Format('%s|%d|%d|%d', [LowerCase(AFull), Sz, TS.Date, TS.Time]);
   except
     Result := HashSha256HexFile(AFull);
     Exit;

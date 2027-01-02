@@ -4,8 +4,9 @@ unit uSender;
   - 每批次一个连接、一个会话；单文件失败按设置自动重试（断点续传）；
   - 发送过程只更新共享数据模型（GSendItems），由主窗体 TTimer 轮询刷新 UI；
   - 加密：HELLO_ACK 携带随机盐，与密码派生 AES-256-GCM 会话密钥；
-    每个文件使用独立随机 nonce 基址（随 META 下发），保证同一会话密钥下
-    不同文件的 nonce 不重复（GCM 安全要求）。
+    V0.16：每个文件的 nonce 基址改为会话内单调递增序号（由 FFileSeq 生成，随 META 下发），
+    取代 4 字节随机数——随机 4 字节在同一会话密钥下约 2^16 个文件即有较高碰撞概率，
+    一旦 nonce 复用于不同明文会破坏 AES-GCM 机密性与认证性。
 }
 
 interface
@@ -316,7 +317,9 @@ begin
   JsonPutStr(Hdr, 'task', FTaskId);
   JsonPutBool(Hdr, 'verify', True); // V0.4：仅显式声明支持 VERIFY 的接收端才回进度帧
   JsonPutBool(Hdr, 'enc', FEncrypted);
-  if FPassword <> '' then
+  { V0.16：仅在启用加密传输时才附带密码摘要。旧实现无条件发送，一端残留旧传输密码、
+    另一端明文且密码为空时，接收端报“密码校验失败”，表现为未启用加密也校验失败。 }
+  if FEncrypted and (FPassword <> '') then
     JsonPutStr(Hdr, 'pwdhash', Sha256HexOfPassword(FPassword));
   WriteCtrlFrame(FIO, Hdr);
   Hdr.Free;
@@ -370,7 +373,12 @@ begin
   FS := nil;
   Inc(FFileSeq);
   FId := Format('%s-%d', [FSessionId, FFileSeq]);
-  NonceBase := CryptoRandomBytes(4);
+  // V0.16：4 字节大端会话内递增序号，保证同一会话密钥下每个文件的 nonce 唯一
+  SetLength(NonceBase, 4);
+  NonceBase[0] := Byte((FFileSeq shr 24) and $FF);
+  NonceBase[1] := Byte((FFileSeq shr 16) and $FF);
+  NonceBase[2] := Byte((FFileSeq shr 8) and $FF);
+  NonceBase[3] := Byte(FFileSeq and $FF);
   PartServerPath := '';
   Offset := 0;
 
@@ -865,6 +873,10 @@ begin
         else
           Break; // 保持 istFailed
       end;
+      // V0.16：配置类拒绝（加密/密码不一致）必须立即终止整批；
+      // 旧实现只 Break 内层 while，外层 for 继续为每个文件重新握手，
+      // 实测 350ms 内发出 20 次 HELLO、日志刷屏、CPU 飙升。
+      if FatalErr <> '' then Break;
     end;
     end;
 

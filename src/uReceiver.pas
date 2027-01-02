@@ -354,8 +354,8 @@ begin
           Exit;
         end;
 
-        // 密码校验（对端提供 pwdhash 时）
-        if JsonStr(Frame.Header, 'pwdhash', '') <> '' then
+        // V0.16：密码校验只对加密传输生效；明文传输不比较口令（对端也不会附带 pwdhash）
+        if Encrypted and (JsonStr(Frame.Header, 'pwdhash', '') <> '') then
         begin
           if not SameText(JsonStr(Frame.Header, 'pwdhash'),
              Sha256HexOfPassword(GSettings.Password)) then

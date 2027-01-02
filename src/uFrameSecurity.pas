@@ -16,7 +16,7 @@ type
     grpSecurity: TGroupBox;
     lblPasswordDefault: TLabel;
     btnSetShowPwd: TW11Button;
-    chkCryptoDefault: TW11CheckBox;
+    chkCryptoDefault: TCheckBox;
     edtPasswordDefault: TEdit;
     lblPasswordUsage: TLabel;
     procedure chkCryptoDefaultClick(Sender: TObject);

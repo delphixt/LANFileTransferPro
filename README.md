@@ -1,8 +1,8 @@
-﻿# 网驿 · 局域网高速加密传输工具 V0.12（Delphi 7 版 LANFileTransferPro）
+﻿# 网驿 · 局域网高速加密传输工具 V0.13（Delphi 7 版 LANFileTransferPro）
 
 一个**单文件、零运行时依赖**的局域网文件/文件夹传输工具：TCP 直连、AES-256-GCM 加密、断点续传、SHA-256 终验、完整保留目录结构；内置网页端与 FTP 式共享会话，支持多共享目录、重命名与递归删除。
 
-- 版本：**V0.12**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
+- 版本：**V0.13**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
 - 平台：Windows 7 及以上（32 位，RTL/VCL 与第三方组件全部静态链接进单个 EXE）
 - 仓库：仅包含源码与运行/编译必需的说明文档；不含配置、日志、构建产物与本机资料
 
@@ -17,8 +17,8 @@
 - **远端共享页**：右键菜单（接收 / 接收所选 / 上传 / 新建文件夹 / 重命名 / 删除 / 刷新 / 全选 / 全不选 / 展开全部 / 折叠全部 / 断开）；根目录复选框三态全选；目录树与控件随窗口自适应；非空目录可递归删除（需权限）。
 - **设置页**：左侧树状分支 + 右侧 Frame 页面（网络与传输 / 带宽限制 / 安全设置 / 界面与提醒 / 共享会话 / 本机信息 / 关于），底部固定保存/退出栏。
 - **提示组件**：统一使用 StControls 的 `TStToast`（`tpActiveCenterBottom`，显示在当前活动窗体中下部并随窗体移动）；全部提示为中文（`CnMessageDlg` 替代 D7 英文 `MessageDlg`，`LocalizeNetError` 中文化 Indy 英文异常）。
-- **控件风格**：全界面统一 W11Components（按钮/文本框/口令框/进度条/状态栏）；仅「接收保存目录」与「共享本地保存目录」两处保留 `TInlineEdit`；口令框为 `TW11PasswordBox` + 设计期明文框切换；本机信息展示框全部 `ReadOnly=True`，不能误输入。
-- **日志**：15 字段 CSV 日志（按天写入 `logs\transfer_YYYYMMDD.csv`）与内存日志页签。
+- **控件风格**：全界面统一微软雅黑 UI `Microsoft YaHei UI / -12` 字体；W11Components（按钮/文本框/进度条/状态栏）+ VCL 原生复选框/单选框；仅「接收保存目录」与「共享本地保存目录」两处保留 `TInlineEdit`；口令框统一为原生 `TEdit` + `PasswordChar='*'` 掩码与「显示/隐藏」切换；本机信息展示框全部 `ReadOnly=True`，不能误输入。
+- **日志**：15 列 UTF-8（带 BOM）CSV 日志（按天写入 `logs\transfer_YYYYMMDD.csv`）与 15 列实时日志页签同步展示（时间/级别/协议/事件/会话/加密/文件/大小/进度/速度/结果/SHA-256/服务端路径/客户端路径/详情），DATA 阶段每 10% 或每秒一条含速度与分块。
 
 ---
 
@@ -32,12 +32,11 @@
 | `src/uSender.pas` / `uReceiver.pas` | 发送线程与接收会话（断点续传、SHA-256 终验） |
 | `src/uProtocol.pas` / `uCrypto.pas` | LANTCP v1.0 帧协议；Windows CNG AES-256-GCM / PBKDF2 |
 | `src/uShareSession.pas` / `uShareClient.pas` | 共享会话服务端与客户端（AUTH/LIST/RETR/STOR/MKDIR/DELE/REN） |
-| `src/uBrowseForm.pas/.dfm` | 远端共享浏览窗体（三段式面板、当前文件+总进度双进度条、三态复选、停止/断连处理） |
+| `src/uFrameShareBrowse.pas/.dfm` | 远端共享浏览 Frame（设计期嵌入 `MainForm.dfm` 的 `tsShare`，三段式面板、当前文件+总进度双进度条、三态复选、停止/断连处理） |
 | `src/uWebBridge.pas` | 内嵌网页端 HTTP 桥 |
 | `src/uFrame*.pas/.dfm` | 设置页各分支对应的 Frame 页面（7 个，控件全部在设计期 DFM 创建，加载/保存/交互逻辑在各自 Frame 内） |
 | `src/uLog.pas` / `uAddTask.pas` / `uMachineInfo.pas` / `uTaskbarProgress.pas` | 日志、后台扫描、本机信息、任务栏进度 |
 | `src/compat/uD7Compat.pas` / `uD7IO.pas` / `uD7Json.pas` | Delphi 7 兼容层（Indy 10 适配、JSON、IO 包装） |
-| `src/uInlinePwd.pas` | TInlineEdit 口令掩码辅助（标签态星号、编辑态真实口令与显示切换） |
 
 ---
 
@@ -68,6 +67,15 @@
 
 ## 版本要点
 
+- **V0.13**：
+  - 设置树重组：「传输设置 / 共享设置」两个分组之外，「本机信息」「关于」独立为各自的根级节点，不再与共享设置混在同一节点下。
+  - 发送目标输入框改为可编辑原生 `TComboBox`（`Style=csDropDown`），恢复手工输入任意 IP/主机名；不再强行写入或默认选中 `127.0.0.1 / 本机 IP`，下拉列表仅保留历史发送地址。
+  - 任务栏进度与状态栏 6 段共享面板按「发送 → 接收活动 → 远端共享活动 → 历史回显」优先级实时更新；修复曾接收过文件后远端共享传输时总进度仍显示旧接收进度的问题；`chkTaskbarProgress` 设计期默认勾选。
+  - 重名处理：同名同内容在终验比对通过后保留原文件并丢弃重复数据（Web 端 commit 同步同样跳过），同名不同内容另存为「名称 (1).扩展名」；接收页与远端共享保存目录下方粗体红字常驻策略并显示最近一次处理结果。
+  - 日志：接收/发送 DATA 每 10% 或每秒输出含速度/分块/加密/限速的详细记录；`lvLog` 扩充为与 CSV 一一对应的 15 列，日志页签 100ms 实时刷新；CSV 复用文件句柄并统一 UTF-8（带 BOM）编码。
+  - 控件：全部 `TW11CheckBox/TW11RadioButton` 替换为原生 `TCheckBox/TRadioButton`（解决文本截断与显示不全），修正带宽/共享页控件重叠；全界面可视控件显式统一微软雅黑 UI 字体。
+  - 安全/性能：Web 桥增加局域网 Peer 校验（非内网来源 403）、上传 64MB 上限、`/api/size|upload|commit` 文件锁、修复网页端 SHA-256 JS 常量笔误、超 256MB 文件跳过预哈希；`uCrypto` 改为静态导入 `BCryptGenRandom`、PBKDF2 迭代 10000→60000；帧写入合并缓冲减少系统调用；接收/发送终验阶段每 10% 或每秒输出一次进度日志。
+  - 版本号按 0.10→0.11→0.12→0.13 递增；关于、标题与注释同步为 V0.13。
 - **V0.12**：
   - 密码框全部改为原生 `TEdit` + `PasswordChar='*'`（替代 D7 下掩码乱码的 `TW11PasswordBox`），安全设置 / 共享会话 / 远端共享三处一致。
   - 主状态栏统一为 6 段，取消共享独立 panel；发送、接收、远端共享的速度与总进度共用同一状态/速度/进度段，任务栏图标进度与完成提醒统一适用全部模块；传输期间任务栏进度按 `TBPF_NORMAL` 实时刷新。

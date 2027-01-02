@@ -13,14 +13,26 @@ object FrameShareBrowse: TFrameShareBrowse
   Font.Style = []
   TabOrder = 0
   object pnlTop: TPanel
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 0
     Top = 0
     Width = 990
-    Height = 112
+    Height = 128
     Align = alTop
     BevelOuter = bvNone
     TabOrder = 0
     object lblHost: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 18
       Width = 64
@@ -28,6 +40,12 @@ object FrameShareBrowse: TFrameShareBrowse
       Caption = #20849#20139#26041' IP'
     end
     object edtHost: TComboBox
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 90
       Top = 12
       Width = 160
@@ -36,6 +54,12 @@ object FrameShareBrowse: TFrameShareBrowse
       TabOrder = 0
     end
     object lblPort: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 266
       Top = 18
       Width = 32
@@ -51,6 +75,12 @@ object FrameShareBrowse: TFrameShareBrowse
       Text = '7879'
     end
     object lblPass: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 390
       Top = 18
       Width = 64
@@ -83,6 +113,12 @@ object FrameShareBrowse: TFrameShareBrowse
       OnClick = btnConnectClick
     end
     object lblSave: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 56
       Width = 88
@@ -106,15 +142,28 @@ object FrameShareBrowse: TFrameShareBrowse
       OnClick = btnPickSaveClick
     end
     object lblSaveDupHint: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = 2833024
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = [fsBold]
+      ParentFont = False
       Left = 16
       Top = 84
       Width = 950
-      Height = 20
+      Height = 38
       AutoSize = False
-      Caption = #25509#25910#37325#21517#22788#29702#65306#21516#21517#21516#20869#23481#33258#21160#36339#36807#21040#36755#24186#20445#30041#21407#25991#20214#65307#21516#21517#19981#21516#20869#23481#33258#21160#21478#23384#20026#12200#21517#31216#32#40#49#41#46#25193#23637#21517#12201#65292#32477#19981#35206#30422#12290
+      Caption = #12304#37325#21517#22788#29702#12305#21516#21517#21516#20869#23481#65306#33258#21160#36339#36807#37325#20256#65292#20445#30041#21407#25991#20214#65307#21516#21517#19981#21516#20869#23481#65306#33258#21160#21478#23384#20026#12300#21517#31216' (1).'#25193#23637#21517#12301#65292#21407#25991#20214#32477#19981#35206#30422#12290
+      WordWrap = True
     end
   end
   object tvFiles: TTreeView
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 0
     Top = 88
     Width = 990
@@ -134,6 +183,12 @@ object FrameShareBrowse: TFrameShareBrowse
     OnMouseDown = tvFilesMouseDown
   end
   object pnlBottom: TPanel
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 0
     Top = 476
     Width = 990
@@ -142,6 +197,12 @@ object FrameShareBrowse: TFrameShareBrowse
     BevelOuter = bvNone
     TabOrder = 2
     object lblFileCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 8
       Width = 72
@@ -173,6 +234,12 @@ object FrameShareBrowse: TFrameShareBrowse
       ParentFont = False
     end
     object lblTotalCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 30
       Width = 72
@@ -204,6 +271,12 @@ object FrameShareBrowse: TFrameShareBrowse
       ParentFont = False
     end
     object lblStatus: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
     Anchors = [akLeft, akRight, akBottom]
     Left = 16
       Top = 52

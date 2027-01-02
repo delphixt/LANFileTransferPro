@@ -6,6 +6,12 @@ object FrameInfo: TFrameInfo
   Color = clBtnFace
   ParentColor = False
   object grpInfo: TGroupBox
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 12
     Top = 12
     Width = 740
@@ -16,6 +22,12 @@ object FrameInfo: TFrameInfo
     Caption = #26412#26426#20449#24687#65288#21482#35835#21487#22797#21046#65307#24748#20572#26597#30475#35814#24773#19982#24403#21069#20540#65289
     TabOrder = 7
     object lblHostNameCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 24
       Width = 88
@@ -25,6 +37,12 @@ object FrameInfo: TFrameInfo
       Caption = #35745#31639#26426#21517#65306
     end
     object lblOSCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 54
       Width = 88
@@ -34,6 +52,12 @@ object FrameInfo: TFrameInfo
       Caption = #25805#20316#31995#32479#65306
     end
     object lblUserCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 84
       Width = 88
@@ -43,6 +67,12 @@ object FrameInfo: TFrameInfo
       Caption = #24403#21069#29992#25143#65306
     end
     object lblCPUCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 114
       Width = 88
@@ -52,6 +82,12 @@ object FrameInfo: TFrameInfo
       Caption = #22788#29702#22120#65306
     end
     object lblMemCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 144
       Width = 88
@@ -61,6 +97,12 @@ object FrameInfo: TFrameInfo
       Caption = #29289#29702#20869#23384#65306
     end
     object lblIPCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 174
       Width = 88
@@ -71,6 +113,12 @@ object FrameInfo: TFrameInfo
       OnDblClick = lblIPCapDblClick
     end
     object lblMACCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 204
       Width = 88
@@ -80,6 +128,12 @@ object FrameInfo: TFrameInfo
       Caption = 'MAC '#22320#22336#65306
     end
     object lblMaskCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 234
       Width = 88
@@ -89,6 +143,12 @@ object FrameInfo: TFrameInfo
       Caption = #23376#32593#25513#30721#65306
     end
     object lblGatewayCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 264
       Width = 88
@@ -98,6 +158,12 @@ object FrameInfo: TFrameInfo
       Caption = #40664#35748#32593#20851#65306
     end
     object lblListenCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 294
       Width = 88
@@ -107,6 +173,12 @@ object FrameInfo: TFrameInfo
       Caption = #30417#21548#31471#21475#65306
     end
     object lblWebUrlCap: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 12
       Top = 324
       Width = 88

@@ -1,6 +1,6 @@
 program LanFileTransfer;
 
-{ 网驿 . 局域网高速加密传输工具（V0.12 . Delphi 7 版）
+{ 网驿 . 局域网高速加密传输工具（V0.13 . Delphi 7 版）
   Delphi 7 + Indy 10.6.3 + CnPack / W11Components / StControls
   发送端 + 接收端 + 断点续传 + AES-GCM 加密 + 网页端(Web Bridge)
   方案 B：接收端主动连接的 FTP 式共享会话（口令认证 + 白名单目录 + 权限控制）。

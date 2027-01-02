@@ -6,6 +6,12 @@ object FrameAbout: TFrameAbout
   Color = clBtnFace
   ParentColor = False
   object grpAbout: TGroupBox
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 12
     Top = 12
     Width = 470
@@ -27,6 +33,12 @@ object FrameAbout: TFrameAbout
       ParentFont = False
     end
     object lblAboutLine1: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 56
       Width = 438
@@ -36,6 +48,12 @@ object FrameAbout: TFrameAbout
       WordWrap = True
     end
     object lblAboutLine2: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 96
       Width = 438
@@ -45,6 +63,12 @@ object FrameAbout: TFrameAbout
       WordWrap = True
     end
     object lblAboutAuthor: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 138
       Width = 438
@@ -53,6 +77,12 @@ object FrameAbout: TFrameAbout
       Caption = #20316#32773#65306#23547#26376
     end
     object lblAboutSource: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 162
       Width = 438

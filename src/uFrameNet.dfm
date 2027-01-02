@@ -6,6 +6,12 @@ object FrameNet: TFrameNet
   Color = clBtnFace
   ParentColor = False
   object grpNet: TGroupBox
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 12
     Top = 12
     Width = 470
@@ -14,6 +20,12 @@ object FrameNet: TFrameNet
     Caption = #32593#32476#31471#21475
     TabOrder = 0
     object lblTcpPort: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 32
       Width = 84
@@ -22,6 +34,12 @@ object FrameNet: TFrameNet
       Caption = #25509#25910#26381#21153#31471#21475#65306
     end
     object lblWebPort: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 250
       Top = 32
       Width = 72
@@ -49,6 +67,12 @@ object FrameNet: TFrameNet
     end
   end
   object grpTransfer: TGroupBox
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 12
     Top = 112
     Width = 470
@@ -57,6 +81,12 @@ object FrameNet: TFrameNet
     Caption = #20256#36755#21442#25968
     TabOrder = 1
     object lblChunkSize: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 32
       Width = 100
@@ -65,6 +95,12 @@ object FrameNet: TFrameNet
       Caption = #20998#22359#22823#23567#65288'KB'#65289#65306
     end
     object lblRetryCount: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 250
       Top = 32
       Width = 60
@@ -73,6 +109,12 @@ object FrameNet: TFrameNet
       Caption = #33258#21160#37325#35797#65306
     end
     object lblChunkHint: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 56
       Width = 385

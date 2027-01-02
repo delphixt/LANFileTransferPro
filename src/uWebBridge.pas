@@ -71,7 +71,7 @@ const
     'function hx(v){return v.toString(16).padStart(2,"0")}' +
     'function rotr(x,n){return (x>>>n)|(x<<(32-n))}' +
     // ---- 纯 JS SHA-256（大端填充、64 轮压缩；σ 函数必须用循环右移 rotr） ----
-    'var K=[x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,' +
+    'var K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,' +
     '0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,' +
     '0x06ca6351,0x14292967,' +'0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,' +
     '0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,' +
@@ -228,6 +228,28 @@ end;
 
 { ---------- 工具 ---------- }
 
+ { V0.13：网页通道仅允许局域网/本机私有地址访问，拒绝公网来源的读写请求 }
+function PeerIsLan(const AIP: string): Boolean;
+var
+  S: string;
+  Parts: TStringArray;
+  A, B: Integer;
+begin
+  Result := False;
+  S := Trim(AIP);
+  if Copy(S, 1, 7) = '::ffff:' then S := Copy(S, 8, MaxInt);
+  if (S = '') or (S = '::1') then begin Result := True; Exit; end;
+  Parts := SplitString(S, '.');
+  if Length(Parts) <> 4 then Exit;
+  A := StrToIntDef(Parts[0], -1);
+  B := StrToIntDef(Parts[1], -1);
+  if (A < 0) or (B < 0) then Exit;
+  Result := (A = 10) or (A = 127) or
+    ((A = 172) and (B >= 16) and (B <= 31)) or
+    ((A = 192) and (B = 168)) or
+    ((A = 169) and (B = 254));
+end;
+
 procedure SendJson(AResponseInfo: TIdHTTPResponseInfo; AJson: TJSONObject; ACode: Integer = 200);
 begin
   AResponseInfo.ResponseNo := ACode;
@@ -295,6 +317,7 @@ end;
 var
   GShaCache: TStrStrMap = nil;
   GShaCacheLock: TCriticalSection = nil;
+  GWEBFileLock: TCriticalSection = nil;
 
 { 相对路径（不含前导分隔符），用于下载列表展示 }
 function RelPathOf(const ABase, AFull: string): string;
@@ -409,11 +432,15 @@ begin
       except
         Continue;                                          // 文件被占用/已删除则跳过
       end;
-      Sz := 0;
       F := TJSONObject.Create;
       F.AddPair('name', Rel);
       F.AddPair('size', TJSONNumber.Create(Sz));
-      F.AddPair('sha256', ShaOfFile(Full));
+      // V0.13：修复 Sz := 0 覆盖真实大小导致下载列表大小恒为 0 的 bug；
+      // 超大文件（>256MB）列表不计算整文件 SHA，避免首次打开列表被读盘卡住。
+      if Sz <= 256 * 1024 * 1024 then
+        F.AddPair('sha256', ShaOfFile(Full))
+      else
+        F.AddPair('sha256', '');
       Arr.Add(F);
     end;
     J.AddPair('files', Arr);
@@ -476,6 +503,11 @@ begin
         415)
     else
       SendError(AResponseInfo, '请求体为空');
+    Exit;
+  end;
+  if ARequestInfo.PostStream.Size > 64 * 1024 * 1024 then
+  begin
+    SendError(AResponseInfo, '单个分块超过 64MB 上限', 413);
     Exit;
   end;
   ARequestInfo.PostStream.Position := 0;
@@ -549,7 +581,7 @@ procedure HandleCommit(ARequestInfo: TIdHTTPRequestInfo; AResponseInfo: TIdHTTPR
 var
   Name: string;
   Size: Int64;
-  Part, Dest: string;
+  Part, Dest, OrigDest: string;
   Sha: string;
   J: TJSONObject;
 begin
@@ -578,7 +610,35 @@ begin
 
   // 服务端全文件 SHA-256 终验
   Sha := HashSha256HexFile(Part);
-  Dest := UniqueDestPath(TPath.Combine(GSettings.SaveDir, Name));
+  OrigDest := TPath.Combine(GSettings.SaveDir, Name);
+  // V0.13：与原生接收一致的重名策略——同名同内容保留原文件并丢弃重复数据；
+  // 同名不同内容另存为 名称(2).扩展名，绝不覆盖用户已有文件。
+  if TFile.Exists(OrigDest) and (TFile.GetSize(OrigDest) = Size) then
+  begin
+    try
+      if SameText(HashSha256HexFile(OrigDest), Sha) then
+      begin
+        if TFile.Exists(Part) then TFile.Delete(Part);
+        WebLog('WEBCOMMIT', '重名同内容保留原文件', Name, Size, Sha, '100.0%',
+          OrigDest, ARequestInfo.Params.Values['src'],
+          '与已有文件同名同内容，已跳过重复写入并保留原文件');
+        J := TJSONObject.Create;
+        try
+          J.AddPair('ok', TJSONBool.Create(True));
+          J.AddPair('sha256', Sha);
+          J.AddPair('dest', OrigDest);
+          J.AddPair('skipped', TJSONBool.Create(True));
+          SendJson(AResponseInfo, J);
+        finally
+          J.Free;
+        end;
+        Exit;
+      end;
+    except
+      // 原文件读取失败则按不同内容处理，走改名另存
+    end;
+  end;
+  Dest := UniqueDestPath(OrigDest);
   try
     ForceDirectories(TPath.GetDirectoryName(Dest)); // 支持上传到子目录
     TFile.Move(Part, Dest);
@@ -680,6 +740,14 @@ var
   Doc: string;
 begin
   try
+    // V0.13 安全加固：网页桥仅服务局域网/本机私有地址；非私有地址直接拒绝
+    if (AContext <> nil) and (not PeerIsLan(AContext.Binding.PeerIP)) then
+    begin
+      SendError(AResponseInfo, '仅允许局域网内设备访问网页端', 403);
+      WebLog('WEB', '拒绝', '', 0, '', '', '', '',
+        '非局域网来源被拒绝: ' + AContext.Binding.PeerIP, llWarn);
+      Exit;
+    end;
     Doc := ARequestInfo.Document;
     if (Doc = '/') or (Doc = '/index.html') then
     begin
@@ -699,17 +767,33 @@ begin
     end;
     if Doc = '/api/size' then
     begin
-      HandleSize(ARequestInfo, AResponseInfo);
+      GWEBFileLock.Enter;
+      try
+        HandleSize(ARequestInfo, AResponseInfo);
+      finally
+        GWEBFileLock.Leave;
+      end;
       Exit;
     end;
     if Doc = '/api/upload' then
     begin
-      HandleUpload(ARequestInfo, AResponseInfo);
+      // 串行化同一时刻的上传/落盘，避免多个浏览器并发写同一 .part 造成数据交错
+      GWEBFileLock.Enter;
+      try
+        HandleUpload(ARequestInfo, AResponseInfo);
+      finally
+        GWEBFileLock.Leave;
+      end;
       Exit;
     end;
     if Doc = '/api/commit' then
     begin
-      HandleCommit(ARequestInfo, AResponseInfo);
+      GWEBFileLock.Enter;
+      try
+        HandleCommit(ARequestInfo, AResponseInfo);
+      finally
+        GWEBFileLock.Leave;
+      end;
       Exit;
     end;
     if Doc = '/api/download' then
@@ -755,8 +839,10 @@ end;
 initialization
   GShaCache := TStrStrMap.Create;
   GShaCacheLock := TCriticalSection.Create;
+  GWEBFileLock := TCriticalSection.Create;
 
 finalization
+  GWEBFileLock.Free;
   GShaCacheLock.Free;
   GShaCache.Free;
 

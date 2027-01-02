@@ -6,6 +6,12 @@ object FrameSecurity: TFrameSecurity
   Color = clBtnFace
   ParentColor = False
   object grpSecurity: TGroupBox
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 12
     Top = 12
     Width = 740
@@ -14,6 +20,12 @@ object FrameSecurity: TFrameSecurity
     Caption = #23433#20840#35774#32622
     TabOrder = 2
     object lblPasswordDefault: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 56
       Width = 96
@@ -31,7 +43,13 @@ object FrameSecurity: TFrameSecurity
       TabOrder = 2
       OnClick = btnSetShowPwdClick
     end
-    object chkCryptoDefault: TW11CheckBox
+    object chkCryptoDefault: TCheckBox
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 28
       Width = 240
@@ -59,6 +77,12 @@ object FrameSecurity: TFrameSecurity
       PasswordChar = '*'
     end
     object lblPasswordUsage: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 86
       Width = 708

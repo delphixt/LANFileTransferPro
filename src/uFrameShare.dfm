@@ -6,6 +6,12 @@ object FrameShare: TFrameShare
   Color = clBtnFace
   ParentColor = False
   object grpShareSession: TGroupBox
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 12
     Top = 12
     Width = 758
@@ -13,6 +19,12 @@ object FrameShare: TFrameShare
     Caption = #20849#20139#20250#35805#65288#25509#25910#31471#36830#25509#26412#31471#21518#25353#19979#21015#26435#38480#27983#35272#19982#20256#36755#65289
     TabOrder = 0
     object lblSharePort: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 58
       Width = 60
@@ -20,6 +32,12 @@ object FrameShare: TFrameShare
       Caption = #30417#21548#31471#21475#65306
     end
     object lblShareRoot: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 98
       Width = 120
@@ -27,13 +45,25 @@ object FrameShare: TFrameShare
       Caption = #20849#20139#30446#24405#65288#21487#22810#20010#65289#65306
     end
     object lblSharePass: TLabel
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 188
       Width = 84
       Height = 17
       Caption = #20849#20139#35775#38382#21475#20196#65306
     end
-    object chkShareEnabled: TW11CheckBox
+    object chkShareEnabled: TCheckBox
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 24
       Width = 700
@@ -52,6 +82,12 @@ object FrameShare: TFrameShare
       Text = '7879'
     end
     object lstShareRoots: TListBox
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 130
       Top = 92
       Width = 520
@@ -98,16 +134,28 @@ object FrameShare: TFrameShare
       PasswordChar = '*'
     end
     object grpSharePerms: TGroupBox
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 16
       Top = 220
       Width = 726
       Height = 140
       Caption = #35775#38382#26435#38480#65288#21246#36873#20801#35768#36828#31471#25191#34892#30340#25805#20316#65307#40664#35748#20165#21482#35835#27983#35272#19982#19979#36733#65289
       TabOrder = 6
-      object chkSharePermDownload: TW11CheckBox
+      object chkSharePermDownload: TCheckBox
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 16
         Top = 24
-        Width = 560
+        Width = 340
         Height = 22
         Enabled = False
         Caption = #27983#35272#30446#24405#19982#19979#36733#25991#20214#65288#22522#30784#21482#35835#26435#38480#65292#22266#23450#24320#21551#65289
@@ -115,7 +163,13 @@ object FrameShare: TFrameShare
         State = cbChecked
         TabOrder = 0
       end
-      object chkSharePermUpload: TW11CheckBox
+      object chkSharePermUpload: TCheckBox
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 16
         Top = 54
         Width = 220
@@ -125,16 +179,28 @@ object FrameShare: TFrameShare
         TabOrder = 1
         OnClick = chkSharePermUploadClick
       end
-      object chkSharePermOverwrite: TW11CheckBox
+      object chkSharePermOverwrite: TCheckBox
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 16
         Top = 84
-        Width = 360
+        Width = 340
         Height = 22
         Hint = #20801#35768#25509#25910#31471#35206#30422#24050#23384#22312#30340#25991#20214#65307#24517#39035#21516#26102#20801#35768#19978#20256#26032#25991#20214
         Caption = #20801#35768#35206#30422#24050#26377#25991#20214#65288#38656#21516#26102#20801#35768#19978#20256#65289
         TabOrder = 2
       end
-      object chkSharePermMkdir: TW11CheckBox
+      object chkSharePermMkdir: TCheckBox
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 380
         Top = 24
         Width = 260
@@ -143,7 +209,13 @@ object FrameShare: TFrameShare
         Caption = #20801#35768#26032#24314#25991#20214#22841
         TabOrder = 3
       end
-      object chkSharePermRename: TW11CheckBox
+      object chkSharePermRename: TCheckBox
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 380
         Top = 54
         Width = 260
@@ -152,7 +224,13 @@ object FrameShare: TFrameShare
         Caption = #20801#35768#37325#21629#21517#25991#20214'/'#30446#24405
         TabOrder = 4
       end
-      object chkSharePermDelete: TW11CheckBox
+      object chkSharePermDelete: TCheckBox
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 380
         Top = 84
         Width = 300
@@ -164,6 +242,12 @@ object FrameShare: TFrameShare
     end
   end
   object lblShareHint: TLabel
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 18
     Top = 392
     Width = 740
@@ -176,6 +260,12 @@ object FrameShare: TFrameShare
     WordWrap = True
   end
   object lblShareStatus: TLabel
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 18
     Top = 452
     Width = 740

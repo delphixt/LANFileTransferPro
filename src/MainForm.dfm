@@ -19,6 +19,12 @@ object FrmMain: TMainForm
   PixelsPerInch = 96
   TextHeight = 17
   object pgcMain: TPageControl
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 0
     Top = 0
     Width = 1000
@@ -29,9 +35,21 @@ object FrmMain: TMainForm
     TabOrder = 0
     OnChange = pgcMainChange
     object tsSend: TTabSheet
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Hint = #21457#36865#31471#65306#36873#25321#30446#26631#12289#28155#21152#25991#20214'/'#25991#20214#22841#12289#26597#30475#21457#36865#26641#19982#36827#24230#12290
       Caption = #21457#36865#31471
       object pnlSendTop: TPanel
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 0
         Width = 992
@@ -41,6 +59,12 @@ object FrmMain: TMainForm
         BevelOuter = bvNone
         TabOrder = 0
         object lblTarget: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 12
           Top = 12
           Width = 104
@@ -49,6 +73,12 @@ object FrmMain: TMainForm
           Caption = #25509#25910#31471' IP/'#20027#26426#21517#65306
         end
         object lblTargetPort: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 316
           Top = 12
           Width = 36
@@ -57,6 +87,12 @@ object FrmMain: TMainForm
           Caption = #31471#21475#65306
         end
         object lblSendHint: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 12
           Top = 46
           Width = 586
@@ -65,6 +101,12 @@ object FrmMain: TMainForm
           Caption = #25552#31034#65306#23558#25991#20214#25110#25991#20214#22841#25302#25341#21040#31383#21475#21363#21487#28155#21152#65307#21457#36865#22833#36133#33258#21160#26029#28857#32493#20256#37325#35797#65292#20063#21487#25163#21160#37325#35797'/'#36339#36807'/'#23548#20986#22833#36133#28165#21333#12290
         end
         object lblCryptoHint: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 424
           Top = 12
           Width = 144
@@ -72,14 +114,21 @@ object FrmMain: TMainForm
           Hint = #21152#23494#20256#36755#30001#35774#32622#39029#32479#19968#25511#21046#65292#21457#36865#31471#19981#20877#21333#29420#35774#32622#12290
           Caption = #21152#23494#20256#36755#30001#35774#32622#39029#32479#19968#37197#32622
         end
-        object cbxTarget: TW11ComboBox
+        object cbxTarget: TComboBox
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 128
           Top = 8
           Width = 172
           Height = 25
+          ItemHeight = 17
           Hint = #36755#20837#25110#36873#25321#25509#25910#31471' IP/'#20027#26426#21517#65307#21487#20174#21382#21490#35760#24405#36873#25321#12290
-          PlaceholderText = '192.168.1.100'
           TabOrder = 0
+          Text = ''
         end
         object edtTargetPort: TW11TextBox
           Left = 360
@@ -112,6 +161,12 @@ object FrmMain: TMainForm
         end
       end
       object pnlSendBtns: TPanel
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 548
         Width = 992
@@ -213,6 +268,12 @@ object FrmMain: TMainForm
         end
       end
       object pnlSendBody: TPanel
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 76
         Width = 992
@@ -222,6 +283,12 @@ object FrmMain: TMainForm
         BevelOuter = bvNone
         TabOrder = 2
         object lblSendCols: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 0
           Top = 0
           Width = 992
@@ -232,6 +299,12 @@ object FrmMain: TMainForm
           Layout = tlCenter
         end
         object tvSend: TTreeView
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 0
           Top = 17
           Width = 992
@@ -251,6 +324,12 @@ object FrmMain: TMainForm
       end
     end
     object tsRecv: TTabSheet
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Hint = #25509#25910#31471#65306#26381#21153#24320#20851#12289#20445#23384#30446#24405#12289#32593#39029#31471#12289#25509#25910#21015#34920#19982#30446#24405#26641#12290
       Caption = #25509#25910#31471
       object splRecv: TSplitter
@@ -263,6 +342,12 @@ object FrmMain: TMainForm
         Align = alTop
       end
       object pnlRecvTop: TPanel
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 0
         Width = 992
@@ -272,6 +357,12 @@ object FrmMain: TMainForm
         BevelOuter = bvNone
         TabOrder = 0
         object lblSaveDir: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 180
           Top = 12
           Width = 84
@@ -280,6 +371,12 @@ object FrmMain: TMainForm
           Caption = #25509#25910#20445#23384#30446#24405#65306
         end
         object lblWebInfo: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 212
           Top = 46
           Width = 72
@@ -287,7 +384,13 @@ object FrmMain: TMainForm
           Hint = #26174#31034#32593#39029#31471#35775#38382#22320#22336#19982#29366#24577#12290
           Caption = #32593#39029#31471#22320#22336#65306
         end
-        object chkEnableRecv: TW11CheckBox
+        object chkEnableRecv: TCheckBox
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 12
           Top = 10
           Width = 160
@@ -308,7 +411,13 @@ object FrmMain: TMainForm
           TabOrder = 2
           OnClick = btnChooseDirClick
         end
-        object chkEnableWeb: TW11CheckBox
+        object chkEnableWeb: TCheckBox
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 12
           Top = 44
           Width = 190
@@ -341,12 +450,18 @@ object FrmMain: TMainForm
           ParentFont = False
         end
         object lblDupHint: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = 2833024
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = [fsBold]
+          ParentFont = False
           Left = 12
           Top = 90
           Width = 968
-          Height = 28
+          Height = 42
           AutoSize = False
-          Caption = #25509#25910#37325#21517#22788#29702#65306#21516#21517#21516#20869#23481#33258#21160#36339#36807#21040#36755#24186#20445#30041#21407#25991#20214#65307#21516#21517#19981#21516#20869#23481#33258#21160#21478#23384#20026#12200#21517#31216#32#40#49#41#46#25193#23637#21517#12201#65292#32477#19981#35206#30422#12290
+          Caption = #12304#37325#21517#22788#29702#12305#21516#21517#21516#20869#23481#65306#33258#21160#36339#36807#37325#20256#65292#20445#30041#21407#25991#20214#65307#21516#21517#19981#21516#20869#23481#65306#33258#21160#21478#23384#20026#12300#21517#31216' (1).'#25193#23637#21517#12301#65292#21407#25991#20214#32477#19981#35206#30422#12290
           WordWrap = True
         end
         object inlndtSaveDir: TInlineEdit
@@ -361,6 +476,12 @@ object FrmMain: TMainForm
         end
       end
       object lvRecv: TListView
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 120
         Width = 992
@@ -402,6 +523,12 @@ object FrmMain: TMainForm
         OnSelectItem = lvRecvSelectItem
       end
       object pnlRecvTree: TPanel
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 322
         Width = 992
@@ -411,6 +538,12 @@ object FrmMain: TMainForm
         BevelOuter = bvNone
         TabOrder = 2
         object lblRecvTree: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 0
           Top = 0
           Width = 992
@@ -421,6 +554,12 @@ object FrmMain: TMainForm
           Layout = tlCenter
         end
         object tvRecv: TTreeView
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 0
           Top = 17
           Width = 992
@@ -438,6 +577,12 @@ object FrmMain: TMainForm
       end
     end
     object tsShare: TTabSheet
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Hint = #36828#31471#20849#20139#65306#25509#25910#31471#36830#25509#20849#20139#26041#21518#27983#35272#30446#24405#12289#21246#36873#24182#25509#25910#25991#20214#65288#19978#20256'/'#26032#24314'/'#21024#38500#25353#20849#20139#26041#25480#26435#65289#65292#20250#35805#27963#21160#35814#32454#35760#24405#22312#36816#34892#26085#24535#12290
       Caption = #36828#31471#20849#20139
       object FrameShareBrowse: TFrameShareBrowse
@@ -452,9 +597,21 @@ object FrmMain: TMainForm
       end
     end
     object tsLog: TTabSheet
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Hint = #36816#34892#26085#24535#65306#25353#34892#26174#31034#20256#36755#12289#26657#39564#12289#38169#35823#31561#32467#26500#21270#26085#24535#12290
       Caption = #36816#34892#26085#24535
       object pnlLogTop: TPanel
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 0
         Width = 992
@@ -464,12 +621,18 @@ object FrmMain: TMainForm
         BevelOuter = bvNone
         TabOrder = 0
         object lblLogHint: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 130
           Top = 12
           Width = 604
           Height = 17
           Hint = #26085#24535#25552#31034#65306#21487#21491#38190#22797#21046#21333#34892#25110#20840#37096#65307#26085#24535#21516#26102#20889#20837' CSV'#12290
-          Caption = #35814#32454#26085#24535#65288'CSV'#65292#21547#26102#38388'/'#21704#24076'/'#21152#23494'/'#21327#35758'/'#20250#35805'/'#36335#24452'/'#36895#24230#31561'15'#23383#27573#65289#25353#22825#23384#20110#26085#24535#30446#24405#65292#27492#22788#20165#23637#31034#26368#36817'200'#26465#12290
+          Caption = #35814#32454#26085#24535#65288'15 '#21015#65292#19982' CSV '#21516#27493#65289#65306#26368#26032#35760#24405#32622#39030#24182#23454#26102#21047#26032#65307#25903#25345#21491#38190#22797#21046#21333#34892#25110#20840#37096#12290
         end
         object btnOpenLogDir2: TW11Button
           Left = 8
@@ -483,6 +646,12 @@ object FrmMain: TMainForm
         end
       end
       object lvLog: TListView
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 40
         Width = 992
@@ -492,25 +661,62 @@ object FrmMain: TMainForm
         Columns = <
           item
             Caption = #26102#38388
-            Width = 90
+            Width = 100
           end
           item
             Caption = #32423#21035
+            Width = 48
           end
           item
-            Caption = #21327#35758'/'#20107#20214
+            Caption = #21327#35758
+            Width = 80
+          end
+          item
+            Caption = #20107#20214
+            Width = 95
+          end
+          item
+            Caption = #20250#35805
             Width = 120
           end
           item
+            Caption = #21152#23494
+            Width = 44
+          end
+          item
             Caption = #25991#20214'/'#25991#20214#22841
-            Width = 200
+            Width = 180
+          end
+          item
+            Caption = #22823#23567
+            Width = 80
+          end
+          item
+            Caption = #36827#24230
+            Width = 70
+          end
+          item
+            Caption = #36895#24230
+            Width = 85
           end
           item
             Caption = #32467#26524
+            Width = 95
+          end
+          item
+            Caption = 'SHA-256'
             Width = 130
           end
           item
-            Caption = #36827#24230'/'#36895#24230'/'#35814#24773
+            Caption = #26381#21153#31471#36335#24452
+            Width = 180
+          end
+          item
+            Caption = #23458#25143#31471#36335#24452
+            Width = 180
+          end
+          item
+            Caption = #35814#24773
             Width = 360
           end>
         GridLines = True
@@ -523,6 +729,12 @@ object FrmMain: TMainForm
       end
     end
     object tsChart: TTabSheet
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Hint = #36895#24230#26354#32447#65306#40664#35748#20851#38381#65292#28857#20987#8220#24320#22987#23454#26102#26354#32447#8221#21518#25165#37319#26679#12290
       Caption = #36895#24230#26354#32447
       object imgChart: TImage
@@ -543,6 +755,12 @@ object FrmMain: TMainForm
         OnPaint = pbChartPaint
       end
       object pnlChartTop: TPanel
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 0
         Width = 992
@@ -552,6 +770,12 @@ object FrmMain: TMainForm
         BevelOuter = bvNone
         TabOrder = 0
         object lblChartHint: TLabel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 148
           Top = 12
           Width = 543
@@ -572,6 +796,12 @@ object FrmMain: TMainForm
       end
     end
     object tsSettings: TTabSheet
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Hint = #35774#32622#39029#65288#22266#23450#25918#22312#26368#21518#65289#65306#32593#32476#31471#21475#12289#20256#36755#21442#25968#12289#23433#20840#12289#24102#23485#38480#21046#12289#20851#20110#12290
       Caption = #35774#32622
       object splSettings: TSplitter
@@ -581,6 +811,12 @@ object FrmMain: TMainForm
         Height = 588
       end
       object pnlSettingsNav: TPanel
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 0
         Top = 0
         Width = 200
@@ -589,6 +825,12 @@ object FrmMain: TMainForm
         BevelOuter = bvNone
         TabOrder = 1
         object tvSettings: TTreeView
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 0
           Top = 0
           Width = 200
@@ -601,6 +843,12 @@ object FrmMain: TMainForm
         end
       end
       object pnlSettingsHost: TPanel
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -12
+        Font.Name = 'Microsoft YaHei UI'
+        Font.Style = []
+        ParentFont = False
         Left = 205
         Top = 0
         Width = 787
@@ -609,6 +857,12 @@ object FrmMain: TMainForm
         BevelOuter = bvNone
         TabOrder = 2
         object pnlSettingsBottom: TPanel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 0
           Top = 553
           Width = 787
@@ -638,6 +892,12 @@ object FrmMain: TMainForm
           end
         end
         object pnlSettingsPage: TPanel
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -12
+          Font.Name = 'Microsoft YaHei UI'
+          Font.Style = []
+          ParentFont = False
           Left = 0
           Top = 0
           Width = 787

@@ -361,6 +361,7 @@ var
   FId, PartServerPath, ItemSha: string;
   Hasher: TSha256Hash;
   HashDone: Int64;
+  LastDataLogTick, NowTick: Cardinal;
 begin
   Result := False;
   Key := nil;
@@ -549,6 +550,7 @@ begin
       end;
       FS.Seek(Offset, soBeginning);
       LastPctLog := -1;
+      LastDataLogTick := GetTickCount;
 
       while Offset < It.Size do
       begin
@@ -591,11 +593,17 @@ begin
         end;
 
         Pct := Offset * 100.0 / MaxI64(1, It.Size);
-        if (Pct - LastPctLog) >= 10.0 then
+        NowTick := GetTickCount;
+        // V0.13：每 10% 或每秒至少一条实时详细日志（含速度/分块/加密/限速）
+        if ((Pct - LastPctLog) >= 10.0) or (NowTick - LastDataLogTick >= 1000) then
         begin
           LastPctLog := Pct;
+          LastDataLogTick := NowTick;
           ItemLog(It, 'DATA', '进行中', Format('%.1f%%', [Pct]), PartServerPath,
-            Format('已发送=%d/%d', [Offset, It.Size]));
+            Format('已发送=%s/%s 块=%dKB 加密=%s 速度=%s 限速=%dKB/s',
+              [FormatBytes(Offset), FormatBytes(It.Size),
+               GSettings.ChunkSize div 1024, BoolToCn(FEncrypted),
+               FormatSpeed(It.SpeedBps), GSettings.SendLimitKB]));
         end;
       end;
 

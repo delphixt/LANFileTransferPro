@@ -2,7 +2,7 @@ unit MainForm;
 
 { 主窗体：发送 / 接收 / 远端共享 / 运行日志 / 曲线 / 设置 + 菜单 + 状态栏
   设计期组件全部布置在 MainForm.dfm 中，代码不做任何界面控件创建（仅设值与刷新）。
-  V0.12：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
+  V0.13：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
   布置在 MainForm.dfm 中，控件全部设计期创建）；仅「接收保存目录」与「共享本地保存目录」
   使用 TInlineEdit，其余编辑框均为原生设计期控件；提示使用 StControls TStToast 设计期组件；
   共享会话支持多目录列表、重命名与递归删除非空目录。
@@ -41,7 +41,7 @@ type
     tsSettings: TTabSheet;
     pnlSendTop: TPanel;
     lblTarget: TLabel;
-    cbxTarget: TW11ComboBox;
+    cbxTarget: TComboBox;
     lblTargetPort: TLabel;
     edtTargetPort: TW11TextBox;
     lblCryptoHint: TLabel;              // V0.8.1：加密统一在设置页配置的说明
@@ -59,7 +59,7 @@ type
     btnSkipFail: TW11Button;
     btnExportFailed: TW11Button;
     lblSendHint: TLabel;
-    chkEnableRecv: TW11CheckBox;
+    chkEnableRecv: TCheckBox;
     lblSaveDir: TLabel;
     lblDupHint: TLabel;
     btnChooseDir: TW11Button;
@@ -67,7 +67,7 @@ type
     tvRecv: TTreeView;
     pnlRecvTree: TPanel;
     lblRecvTree: TLabel;
-    chkEnableWeb: TW11CheckBox;
+    chkEnableWeb: TCheckBox;
     lblWebInfo: TLabel;
     pnlRecvTop: TPanel;
     pnlLogTop: TPanel;
@@ -381,20 +381,29 @@ begin
   finally Bmp.Free; end;
 end;
 
-function ComboText(CB: TW11ComboBox): string;
+function ComboText(CB: TComboBox): string;
 begin
-  if (CB <> nil) and (CB.ItemIndex >= 0) and (CB.ItemIndex < CB.Items.Count) then
+  // V0.13：目标地址改为可编辑 TComboBox；有选中历史项时取该项，否则取用户输入文本
+  if CB = nil then
+    Result := ''
+  else if (CB.ItemIndex >= 0) and (CB.ItemIndex < CB.Items.Count) then
     Result := CB.Items[CB.ItemIndex]
   else
-    Result := '';
+    Result := CB.Text;
 end;
 
-procedure SetComboText(CB: TW11ComboBox; const S: string);
+procedure SetComboText(CB: TComboBox; const S: string);
 var I: Integer;
 begin
   if CB = nil then Exit;
   I := CB.Items.IndexOf(S);
-  if I >= 0 then CB.ItemIndex := I;
+  if I >= 0 then
+    CB.ItemIndex := I
+  else
+  begin
+    CB.ItemIndex := -1;
+    CB.Text := S;
+  end;
 end;
 
 { ListView 扩展样式：双缓冲（避免整行重绘时的闪烁） }
@@ -518,8 +527,7 @@ end;
 procedure TMainForm.FormShow(Sender: TObject);
 begin
   Application.OnMessage := AppMessage; // 标准 TSplitter 的双击由消息钩子接管
-  // frmBrowse 在 DPR 中于 MainForm 之后由 Application.CreateForm 创建，
-  // 因此在 FormShow 时再嵌入，保证 MainForm 仍是主窗体且浏览窗体已就绪。
+  // 远端共享已作为设计期 FrameShareBrowse 嵌入 tsShare，不再有独立窗体。
   { V0.11：启动时自动开启接收服务与已配置的网页端，避免"程序无法连接"；
     启动阶段的端口异常只写日志，不弹模态窗阻断主界面。 }
   if not FMachineInfoLoaded then RefreshMachineInfo;
@@ -673,7 +681,7 @@ end;
 
 procedure TMainForm.InitSettingsUI;
 var
-  Root1, Root2, Root3: TTreeNode;
+  Root1, Root2: TTreeNode;
 begin
   if FSettingsTreeReady then Exit;
 
@@ -695,14 +703,13 @@ begin
     AddSettingLeaf(Root1, '带宽限制', SF_BANDWIDTH);
     AddSettingLeaf(Root1, '安全设置', SF_SECURITY);
     AddSettingLeaf(Root1, '界面与提醒', SF_UI);
+    Root1.Expand(True);
     Root2 := tvSettings.Items.Add(nil, '共享设置');
     AddSettingLeaf(Root2, '共享会话', SF_SHARE);
-    Root3 := tvSettings.Items.Add(nil, '系统信息');
-    AddSettingLeaf(Root3, '本机信息', SF_INFO);
-    AddSettingLeaf(Root3, '关于', SF_ABOUT);
-    Root1.Expand(True);
     Root2.Expand(True);
-    Root3.Expand(True);
+    // V0.13：共享、本机信息、关于分属不同类别，各自独立成根节点，不再合并在同一节点下
+    AddSettingLeaf(nil, '本机信息', SF_INFO);
+    AddSettingLeaf(nil, '关于', SF_ABOUT);
   finally
     tvSettings.Items.EndUpdate;
   end;
@@ -859,14 +866,8 @@ begin
     finally
       cbxTarget.Items.EndUpdate;
     end;
-    // V0.11：始终提供 127.0.0.1 与当前本机 IP，避免历史地址过期导致无法连接
-    if cbxTarget.Items.IndexOf('127.0.0.1') < 0 then
-      cbxTarget.Items.Insert(0, '127.0.0.1');
-    if (FLocalIPs <> '') and (cbxTarget.Items.IndexOf(FLocalIPs) < 0) then
-      cbxTarget.Items.Insert(0, FLocalIPs);
-    // 默认回填最近一次使用过的地址，用户可直接回车发送
-    if (Trim(ComboText(cbxTarget)) = '') and (cbxTarget.Items.Count > 0) then
-      SetComboText(cbxTarget, cbxTarget.Items[0]);
+    // V0.13：不再强行塞入 127.0.0.1 / 本机 IP 作为默认目标，也不自动选中历史项；
+    // 下拉列表只保留历史上真实发送过的地址，首次使用保持空白，由用户填写对方 IP/主机名。
   finally
     SL.Free;
   end;
@@ -2156,15 +2157,20 @@ begin
   else
     RecvTxt := '接收：-';
 
+  // V0.13：按「当前正在进行的任务」优先显示总进度；历史发送/接收只在无活动任务时回显。
+  // 修复：曾经接收过一次后 RecvTotal 始终 > 0，导致远端共享传输时总进度仍显示旧的接收进度。
   if SendTaskRunning or AnySending then
     SPct := Format('发送总进度 %.1f%%（%s/%s）', [SendPct, FormatBytes(SendDone),
       FormatBytes(SendTotal)])
-  else if (RecvActiveCount > 0) or (RecvTotal > 0) then
+  else if RecvActiveCount > 0 then
     SPct := Format('接收总进度 %.1f%%（%s/%s）', [RecvPct, FormatBytes(RecvDone),
       FormatBytes(RecvTotal)])
   else if ShareActive and (ShareTotalBytes > 0) then
     SPct := Format('共享总进度 %.1f%%（%s/%s）', [SharePct,
       FormatBytes(ShareDoneBytes), FormatBytes(ShareTotalBytes)])
+  else if RecvTotal > 0 then
+    SPct := Format('接收总进度 %.1f%%（%s/%s）', [RecvPct, FormatBytes(RecvDone),
+      FormatBytes(RecvTotal)])
   else if SendTotal > 0 then
     SPct := Format('发送总进度 %.1f%%（%s/%s）', [SendPct, FormatBytes(SendDone),
       FormatBytes(SendTotal)])
@@ -2250,9 +2256,10 @@ begin
   else
     SetPanelText(sbMain.Panels[5], '网页端：关闭');
   { V0.12：接收保存目录下方常驻显示重名策略与最近一次处理结果 }
-  Cur := '接收重名处理：同名同内容自动跳过并保留原文件；' +
-    '同名不同内容自动另存为「名称 (1).扩展名」，绝不覆盖。';
-  if GetRecvDupNotice <> '' then Cur := Cur + sLineBreak + GetRecvDupNotice;
+  Cur := '【重名处理】同名同内容：自动跳过重传，保留原文件；' +
+    '同名不同内容：自动另存为「名称 (1).扩展名」，原文件绝不覆盖。';
+  if GetRecvDupNotice <> '' then
+    Cur := Cur + sLineBreak + GetRecvDupNotice;
   if lblDupHint.Caption <> Cur then lblDupHint.Caption := Cur;
   FitStatusPanels; // 文本变化后按实际宽度分配，避免截断/大片空白
   ApplySendButtonsState;
@@ -2261,7 +2268,8 @@ begin
     只在 interval 真的变化时才赋值，避免每次重置计时器。 }
   NewInterval := 300;
   if SendTaskRunning or AnySending or Scanning or (RecvActiveCount > 0) or
-     ShareActive or FNeedRebuild or FRecvNeedRebuild then
+     ShareActive or FNeedRebuild or FRecvNeedRebuild or
+     (pgcMain.ActivePage = tsLog) or (pgcMain.ActivePage = tsShare) then
     NewInterval := 100;
   if tmrRefresh.Interval <> NewInterval then
     tmrRefresh.Interval := NewInterval;
@@ -2696,14 +2704,26 @@ begin
 end;
 
 procedure TMainForm.FillLogRow(Li: TListItem; const R: TLogRec);
+var
+  SizeTxt: string;
 begin
+  // V0.13：日志列表与 CSV 的 15 个字段一一对应，界面直接展示完整细节（会话/加密/SHA/路径）
   Li.Caption := FormatDateTime('hh:nn:ss.zzz', R.Time);
   Li.SubItems.Add(LogLevelText(R.Level));
-  Li.SubItems.Add(R.Protocol + '/' + R.Event);
+  Li.SubItems.Add(R.Protocol);
+  Li.SubItems.Add(R.Event);
+  Li.SubItems.Add(R.SessionId);
+  Li.SubItems.Add(R.Encrypted);
   Li.SubItems.Add(R.FileName);
+  if R.Size > 0 then SizeTxt := FormatBytes(R.Size) else SizeTxt := '';
+  Li.SubItems.Add(SizeTxt);
+  Li.SubItems.Add(R.Progress);
+  Li.SubItems.Add(R.Speed);
   Li.SubItems.Add(R.Result);
-  Li.SubItems.Add(Trim(Format('%s %s %s', [R.Progress, R.Speed,
-    Copy(R.Detail, 1, 260)])));
+  Li.SubItems.Add(R.Sha256);
+  Li.SubItems.Add(R.ServerPath);
+  Li.SubItems.Add(R.ClientPath);
+  Li.SubItems.Add(Copy(R.Detail, 1, 500));
 end;
 
 { 接收列表：只有"活动会话集合"变化时才重建，否则原地改文本

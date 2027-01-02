@@ -12,9 +12,9 @@ uses
 type
   TFrameUi = class(TFrame)
     grpDonePrompt: TGroupBox;
-    rbPromptToast: TW11RadioButton;
-    rbPromptDialog: TW11RadioButton;
-    chkTaskbarProgress: TW11CheckBox;
+    rbPromptToast: TRadioButton;
+    rbPromptDialog: TRadioButton;
+    chkTaskbarProgress: TCheckBox;
   public
     procedure LoadFromSettings;
     procedure SaveToSettings;

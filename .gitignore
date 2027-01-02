@@ -31,3 +31,6 @@ logs/
 /Help/*
 *.md.bak
 *Token*.txt
+
+# 本地调试输出
+lft_dbg.txt

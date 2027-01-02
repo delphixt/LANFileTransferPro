@@ -6,13 +6,25 @@ object FrameUi: TFrameUi
   Color = clBtnFace
   ParentColor = False
   object grpDonePrompt: TGroupBox
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 12
     Top = 12
     Width = 460
     Height = 52
     Caption = #23436#25104#20219#21153#25552#31034
     TabOrder = 9
-    object rbPromptToast: TW11RadioButton
+    object rbPromptToast: TRadioButton
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 14
       Top = 22
       Width = 210
@@ -22,7 +34,13 @@ object FrameUi: TFrameUi
       Checked = True
       TabOrder = 0
     end
-    object rbPromptDialog: TW11RadioButton
+    object rbPromptDialog: TRadioButton
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
       Left = 232
       Top = 22
       Width = 215
@@ -32,12 +50,19 @@ object FrameUi: TFrameUi
       TabOrder = 1
     end
   end
-  object chkTaskbarProgress: TW11CheckBox
+  object chkTaskbarProgress: TCheckBox
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Microsoft YaHei UI'
+    Font.Style = []
+    ParentFont = False
     Left = 16
     Top = 78
     Width = 490
     Height = 22
     Hint = #24320#21551#21518' Windows '#20219#21153#26639#22270#26631#19978#26174#31034#21457#36865'/'#25509#25910#24635#36827#24230#65307#20851#38381#21017#19981#26174#31034#12290
+    Checked = True
     Caption = #22312#20219#21153#26639#22270#26631#26174#31034#20256#36755#36827#24230
     TabOrder = 8
   end

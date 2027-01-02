@@ -1,12 +1,14 @@
 unit uLog;
 
 { ******************************************************************************
-  日志模块
+  日志模块（V0.13）
   - 15 字段结构化日志记录（时间/级别/事件/文件/大小/SHA-256/加密/协议/会话/
     进度/结果/服务端路径/客户端路径/速度/详情）
   - 双通道输出：内存环形缓冲（供主窗体"运行日志"页签实时拉取，无锁竞争开销）
-    + 按天分文件 CSV 落盘（logs\transfer_YYYYMMDD.csv，Excel 可直接打开）
-  - 线程安全：LogWrite 可被任意工作线程（发送线程/Indy 服务线程）调用
+    + 按天分文件 CSV 落盘（logs\transfer_YYYYMMDD.csv，UTF-8 BOM，Excel 可直接打开）
+  - 线程安全：LogWrite 可被任意工作线程（发送线程/Indy 服务线程）调用；
+    内存环与 CSV 文件分锁，文件写入不阻塞界面读取。
+  - V0.13：CSV 文件句柄按天复用（不再每条日志反复 open/seek/close），提升实时性。
   ****************************************************************************** }
 
 interface
@@ -55,12 +57,15 @@ const
   LOG_RING = 400; // 内存环形缓冲条数
 
 var
-  Lock: TCriticalSection = nil;
+  Lock: TCriticalSection = nil;          // 保护内存环与序号（持有时间极短）
+  FileLock: TCriticalSection = nil;      // 保护 CSV 文件写入（独立于内存环）
   FRing: array[0..LOG_RING - 1] of TLogRec;
   FRingHead: Integer = 0;   // 下一个写入位置
-  FRingCount: Integer = 0; // 有效条数
-  LogFileDate: string = '';
+  FRingCount: Integer = 0;  // 有效条数
   FSeq: Int64 = 0;          // 日志自增序号
+  FCsvStream: TFileStream = nil;
+  FCsvDate: string = '';
+  FCsvPath: string = '';
 
 function LogLevelText(ALevel: TLogLevel): string;
 begin
@@ -112,67 +117,79 @@ begin
   LogWrite(R);
 end;
 
+procedure WriteUtf8(AFs: TStream; const S: string);
+var
+  U: UTF8String;
+begin
+  U := UTF8Encode(WideString(S));
+  if Length(U) > 0 then AFs.WriteBuffer(U[1], Length(U));
+end;
+
+procedure WriteCsvHeader(AFs: TStream);
+const
+  BOM: array[0..2] of Byte = ($EF, $BB, $BF);
+begin
+  // V0.13：CSV 统一 UTF-8（带 BOM），中文用 Excel/WPS 直接打开不乱码
+  AFs.WriteBuffer(BOM, 3);
+  WriteUtf8(AFs, '"时间","级别","事件","文件/文件夹名","大小(字节)","SHA-256",' +
+    '"加密传输","协议","会话","进度","结果","服务端路径","客户端路径","速度","详情"' + #13#10);
+end;
+
+procedure WriteCsvRecord(AFs: TStream; const R: TLogRec);
+begin
+  WriteUtf8(AFs, LogCsvLine(R) + #13#10);
+end;
+
 procedure LogWrite(const R: TLogRec);
 var
-  DayStr, Path, Line: string;
-  NeedHeader: Boolean;
-  Fs: TFileStream;
-  S: AnsiString;
   Rec: TLogRec;
+  DayStr, Path: string;
 begin
+  // 1) 内存环 + 序号：持锁时间极短，界面线程 LogSnapshot 不会被磁盘 I/O 阻塞
   Lock.Enter;
   try
-    // 0) 打序号（界面凭此判断"是否有新日志"，无新日志时完全不刷新控件）
     Inc(FSeq);
     Rec := R;
     Rec.Seq := FSeq;
-
-    // 1) 内存环
     FRing[FRingHead] := Rec;
     FRingHead := (FRingHead + 1) mod LOG_RING;
     if FRingCount < LOG_RING then Inc(FRingCount);
-
-    // 2) 按天 CSV 落盘
-    try
-      DayStr := FormatDateTime('yyyymmdd', R.Time);
-      if (LogFileDate <> DayStr) or (not TDirectory.Exists(GSettings.LogDir)) then
-      begin
-        ForceDirectories(GSettings.LogDir);
-        LogFileDate := DayStr;
-      end;
-      Path := TPath.Combine(GSettings.LogDir, 'transfer_' + DayStr + '.csv');
-      Line := LogCsvLine(R);
-      NeedHeader := not TFile.Exists(Path);
-      // 修复：原实现用 fmOpenWrite or fmCreate（等价于 fmCreate）打开文件，
-      // 每次 LogWrite 都会把当天 CSV 截断重写，最终文件里只剩最后一条记录。
-      // 现在：文件不存在才 fmCreate；已存在则读写打开并 Seek 到末尾追加。
-      if NeedHeader then
-        Fs := TFileStream.Create(Path, fmCreate)
-      else
-        Fs := TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone);
-      try
-        if not NeedHeader then
-        begin
-          Fs.Seek(0, soFromEnd);
-          // 空文件（异常中断或旧版遗留）补写表头
-          if Fs.Size = 0 then NeedHeader := True;
-        end;
-        if NeedHeader then
-        begin
-          S := '"时间","级别","事件","文件/文件夹名","大小(字节)","SHA-256",' +
-            '"加密传输","协议","会话","进度","结果","服务端路径","客户端路径","速度","详情"' + #13#10;
-          Fs.Write(S[1], Length(S));
-        end;
-        S := Line + #13#10;
-        Fs.Write(S[1], Length(S));
-      finally
-        Fs.Free;
-      end;
-    except
-      // 日志落盘失败不影响传输主流程（内存环仍保留记录）
-    end;
   finally
     Lock.Leave;
+  end;
+
+  // 2) 按天 CSV 落盘：复用已打开的流，避免每条日志反复 open/close
+  try
+    FileLock.Enter;
+    try
+      try
+        DayStr := FormatDateTime('yyyymmdd', Rec.Time);
+        Path := TPath.Combine(GSettings.LogDir, 'transfer_' + DayStr + '.csv');
+        if (FCsvStream = nil) or (FCsvDate <> DayStr) or (FCsvPath <> Path) then
+        begin
+          FreeAndNil(FCsvStream);
+          FCsvDate := DayStr;
+          FCsvPath := Path;
+          ForceDirectories(GSettings.LogDir);
+          if TFile.Exists(Path) then
+            FCsvStream := TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone)
+          else
+            FCsvStream := TFileStream.Create(Path, fmCreate);
+          FCsvStream.Seek(0, soFromEnd);
+          if FCsvStream.Size = 0 then
+            WriteCsvHeader(FCsvStream);
+        end;
+        WriteCsvRecord(FCsvStream, Rec);
+      except
+        // 落盘失败不影响传输主流程（内存环仍保留记录）；关闭句柄以便下次重试
+        FreeAndNil(FCsvStream);
+        FCsvDate := '';
+        FCsvPath := '';
+      end;
+    finally
+      FileLock.Leave;
+    end;
+  except
   end;
 end;
 
@@ -209,8 +226,11 @@ end;
 
 initialization
   Lock := TCriticalSection.Create;
+  FileLock := TCriticalSection.Create;
 
 finalization
+  FreeAndNil(FCsvStream);
+  FileLock.Free;
   Lock.Free;
 
 end.

@@ -1,6 +1,6 @@
 unit uFrameShareBrowse;
 
-{ 方案 B：远端共享浏览与选择性接收窗体（V0.11，接收端主动连接共享方）
+{ 方案 B：远端共享浏览与选择性接收 Frame（V0.13，设计期嵌入主窗体 tsShare，接收端主动连接共享方）
   权限由共享方授权：基础只读（浏览/下载），可选上传、覆盖、新建目录、删除。
   顶部/树/底部三段面板均在 uFrameShareBrowse.dfm 设计期创建，避免缩放时控件重叠；
   底部同时显示「当前文件」与「总进度」两条进度条及右侧百分比；
@@ -208,9 +208,6 @@ type
     procedure ReceiveNode(ANode: TTreeNode);
     property OnShareDone: TShareDoneEvent read FOnShareDone write FOnShareDone;
   end;
-
-var
-  frmBrowse: TFrameShareBrowse;
 
 implementation
 
@@ -631,7 +628,6 @@ begin
   btnShareStop.Enabled := False;
   FillHostCombo;
   ApplyPermButtons;
-  FillHostCombo; 
   lblStatus.Caption := '请输入共享方（对方电脑）的局域网 IP 与访问口令，点击「连接并浏览」。'; 
 end;
 

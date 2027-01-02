@@ -21,7 +21,7 @@ const
   CNG_NONCE_LEN = 12;    // GCM 标准 nonce 长度
   CNG_KEY_LEN   = 32;    // AES-256
   CNG_SALT_LEN  = 16;    // PBKDF2 盐
-  CNG_ITER      = 10000; // PBKDF2 迭代次数（LAN 场景下兼顾握手速度）
+  CNG_ITER      = 60000; // PBKDF2 迭代次数（V0.13 由 10000 提升到 60000，两端须一致）
 
 type
   { CNG 原生 API 声明 }
@@ -72,6 +72,8 @@ function BCryptDeriveKeyPBKDF2(hPrf: BCRYPT_ALG_HANDLE; pbPassword: PByte;
   cbPassword: Cardinal; pbSalt: PByte; cbSalt: Cardinal;
   cIterations: Int64; pbDerivedKey: PByte; cbDerivedKey: Cardinal;
   dwFlags: Cardinal): NTSTATUS; stdcall; external 'bcrypt.dll';
+function BCryptGenRandom(hAlgorithm: THandle; pbBuffer: PByte;
+  cbBuffer: Cardinal; dwFlags: Cardinal): NTSTATUS; stdcall; external 'bcrypt.dll';
 
 const
   BCRYPT_ALG_HANDLE_HMAC_FLAG = $00000008; // BCryptOpenAlgorithmProvider 的 HMAC 标志
@@ -112,24 +114,12 @@ const
   BCRYPT_USE_SYSTEM_PREFERRED_RNG = $00000002;
 
 function BCryptGenRandomCheck(var ABuf: TBytes): Boolean;
-type
-  TBCryptGenRandom = function(hAlgorithm: THandle; pbBuffer: PByte;
-    cbBuffer: Cardinal; dwFlags: Cardinal): NTSTATUS; stdcall;
-var
-  hLib: THandle;
-  P: TBCryptGenRandom;
 begin
+  // V0.13：直接静态调用已链接的 bcrypt.dll，移除每次生成随机数都 LoadLibrary/FreeLibrary 的冗余开销
   Result := False;
   if Length(ABuf) = 0 then begin Result := True; Exit; end;
-  hLib := LoadLibrary('bcrypt.dll');
-  if hLib = 0 then Exit;
-  try
-    P := TBCryptGenRandom(GetProcAddress(hLib, 'BCryptGenRandom'));
-    if Assigned(P) then
-      Result := (P(0, @ABuf[0], Length(ABuf), BCRYPT_USE_SYSTEM_PREFERRED_RNG) = 0);
-  finally
-    FreeLibrary(hLib);
-  end;
+  Result := (BCryptGenRandom(0, @ABuf[0], Length(ABuf),
+    BCRYPT_USE_SYSTEM_PREFERRED_RNG) = 0);
 end;
 
 function CryptoRandomBytes(ALen: Integer): TBytes;

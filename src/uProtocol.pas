@@ -163,29 +163,37 @@ end;
 
 procedure WriteCtrlFrame(AIO: TD7IO; AJson: TJSONObject);
 var
-  J: TBytes;
+  J, Buf: TBytes;
+  Total: Cardinal;
 begin
+  // V0.13：帧头(长度+类型+JSON)合并为一次 Write，减少系统调用次数
   J := IdBytesOf(Utf8Bytes(AJson.ToJSON));
-  WriteBE32(AIO, 1 + Cardinal(Length(J)));
-  WriteOne(AIO, Byte(FRAME_CTRL));
+  Total := 1 + Cardinal(Length(J));
+  SetLength(Buf, 5 + Length(J));
+  PutBE32(Buf, 0, Total);
+  Buf[4] := Byte(FRAME_CTRL);
   if Length(J) > 0 then
-    AIO.Write(J, Length(J));
+    Move(J[0], Buf[5], Length(J));
+  AIO.Write(Buf, Length(Buf));
 end;
 
 procedure WriteDataFrame(AIO: TD7IO; AJson: TJSONObject; const APayload: TBytes);
 var
-  J, P: TBytes;
+  J, P, HdrBuf: TBytes;
   Total, HdrLen: Cardinal;
 begin
+  // V0.13：帧前缀 + 帧类型 + 头长度 + JSON 头合并为一次 Write，载荷单独一次 Write
   J := IdBytesOf(Utf8Bytes(AJson.ToJSON));
   P := IdBytesOf(APayload);
   HdrLen := Cardinal(Length(J));
   Total := 1 + 4 + HdrLen + Cardinal(Length(P));
-  WriteBE32(AIO, Total);
-  WriteOne(AIO, Byte(FRAME_DATA));
-  WriteBE32(AIO, HdrLen);
+  SetLength(HdrBuf, 9 + Length(J));
+  PutBE32(HdrBuf, 0, Total);
+  HdrBuf[4] := Byte(FRAME_DATA);
+  PutBE32(HdrBuf, 5, HdrLen);
   if HdrLen > 0 then
-    AIO.Write(J, Integer(HdrLen));
+    Move(J[0], HdrBuf[9], HdrLen);
+  AIO.Write(HdrBuf, Length(HdrBuf));
   if Length(P) > 0 then
     AIO.Write(P, Length(P));
 end;

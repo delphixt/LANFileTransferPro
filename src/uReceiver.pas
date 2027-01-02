@@ -219,6 +219,8 @@ var
   Encrypted: Boolean;
   Salt: TBytes;
   PartFile, FinalFile, RelPath, FId, SrcPath, DoneSrc, DoneSpeed: string;
+  DupOrigFile: string;             // V0.13：重名改名前已存在的原文件（终验后比对是否同内容）
+  LastLogTick, NowTick: Cardinal;
   Offset, WritePos: Int64;
   FS: TFileStream;
   TotalSize: Int64;
@@ -228,6 +230,7 @@ var
   Plain: TBytes;
   Pct, LastPctLog: Double;
   ErrMsg, FinalSha: string;
+  KeepOrig: Boolean;
   IsDir: Boolean;
   SpeedTicks: Cardinal;
   SpeedBytes: Int64;
@@ -565,8 +568,10 @@ begin
         PartFile := TPath.Combine(TPath.Combine(GSettings.SaveDir, PART_DIR),
           FId + '.part');
         // V0.12：接收重名文件不覆盖、不删除用户已有文件。
-        // 同名同内容：跳过重传，终验通过后保留原文件；
-        // 同名不同内容：自动另存为「名称 (1).扩展名」，并将结果常驻显示在接收目录下方。
+        // 同名不同内容：自动另存为「名称 (1).扩展名」；
+        // V0.13：同名同内容在 DONE 终验通过后比对原文件，一致则丢弃重复数据并保留原文件，
+        // 结果常驻显示在接收目录下方醒目提示条中。
+        DupOrigFile := '';
         if TFile.Exists(FinalFile) then
         begin
           ExistingSame := False;
@@ -584,6 +589,7 @@ begin
           begin
             // 新目标与原 .part 内容无关，清掉旧暂存以免把另一份数据续传进来
             if TFile.Exists(PartFile) then TFile.Delete(PartFile);
+            DupOrigFile := FinalFile;
             FinalFile := DupTarget;
             SetRecvDupNotice(Format('最近重名处理：%s 已自动另存为 %s（原文件保留未覆盖）。',
               [RelPath, ExtractFileName(DupTarget)]));
@@ -671,6 +677,7 @@ begin
         end;
         WritePos := Offset;
         LastPctLog := -1;
+        LastLogTick := 0;
 
         // ---------- 数据块循环（直到 DONE） ----------
         while True do
@@ -788,12 +795,19 @@ begin
             RecvEntrySetState(Sess.SessionId, RelPath, istSending, Sess.DoneBytes);
 
             Pct := Sess.DoneBytes * 100.0 / MaxI64(1, Sess.TotalBytes);
-            if (Pct - LastPctLog) >= 10.0 then // 每 10% 一条日志
+            NowTick := GetTickCount;
+            // V0.13：每 10% 或每秒至少一条实时详细日志（含速度/累计/限速/加密状态）
+            if ((Pct - LastPctLog) >= 10.0) or (NowTick - LastLogTick >= 1000) then
             begin
               LastPctLog := Pct;
+              LastLogTick := NowTick;
               SessionLog(Sess, 'DATA', '进行中', Sess.CurrentFile,
                 Sess.TotalBytes, '', Encrypted, Format('%.1f%%', [Pct]),
-                FinalFile, SrcPath, '', Format('已接收=%d', [Sess.DoneBytes]));
+                FinalFile, SrcPath, FormatSpeed(Sess.SpeedBps),
+                Format('已接收=%s/%s 块=%dKB 限速=%dKB/s 加密=%s 速度=%s',
+                  [FormatBytes(Sess.DoneBytes), FormatBytes(Sess.TotalBytes),
+                   GSettings.ChunkSize div 1024, GSettings.RecvLimitKB,
+                   BoolToCn(Encrypted), FormatSpeed(Sess.SpeedBps)]));
             end;
           finally
             DFrame.Header.Free;
@@ -849,12 +863,43 @@ begin
 
         if (ErrMsg = '') and SameText(FinalSha, Sha256Meta) then
         begin
-          ForceDirectories(TPath.GetDirectoryName(FinalFile));
-          if PartFileSize(PartFile) = TotalSize then
+          KeepOrig := False;
+          if (DupOrigFile <> '') and TFile.Exists(DupOrigFile) then
           begin
-            if TFile.Exists(FinalFile) then
-              TFile.Delete(FinalFile);
-            TFile.Move(PartFile, FinalFile);
+            // 同名同内容：已存在文件与本次终验摘要一致 → 丢弃重复数据，保留原文件
+            try
+              if TFile.GetSize(DupOrigFile) = TotalSize then
+                KeepOrig := SameText(HashSha256HexFile(DupOrigFile), FinalSha);
+            except
+              KeepOrig := False;
+            end;
+          end;
+          if KeepOrig then
+          begin
+            if TFile.Exists(PartFile) then TFile.Delete(PartFile);
+            FinalFile := DupOrigFile;
+            SetRecvDupNotice(Format('最近重名处理：%s 与已有文件同名同内容，已跳过并保留原文件（重复数据已丢弃）。',
+              [RelPath]));
+            SessionLog(Sess, 'DONE', '重名同内容保留原文件', RelPath, TotalSize,
+              FinalSha, Encrypted, '100.0%', FinalFile, DoneSrc, DoneSpeed,
+              Format('终验通过：与已有文件 %s 内容完全一致，保留原文件、丢弃本次重复数据',
+                [ExtractFileName(DupOrigFile)]), llWarn);
+          end
+          else
+          begin
+            ForceDirectories(TPath.GetDirectoryName(FinalFile));
+            if PartFileSize(PartFile) = TotalSize then
+            begin
+              if TFile.Exists(FinalFile) then
+                TFile.Delete(FinalFile);
+              TFile.Move(PartFile, FinalFile);
+            end;
+            if DupOrigFile <> '' then
+              SetRecvDupNotice(Format('最近重名处理：%s 与已有文件同名不同内容，已另存为 %s（原文件保留未覆盖）。',
+                [RelPath, ExtractFileName(FinalFile)]));
+            SessionLog(Sess, 'DONE', '成功', RelPath, TotalSize, FinalSha,
+              Encrypted, '100.0%', FinalFile, DoneSrc, DoneSpeed,
+              'SHA-256 校验通过，已落盘');
           end;
           Inc(Sess.DoneCount);
           Sess.SpeedBps := 0;
@@ -862,9 +907,6 @@ begin
           Sess.VerifyPct := 100;
           Sess.VerifyDone := TotalSize;
           RecvEntrySetState(Sess.SessionId, RelPath, istDone, TotalSize);
-          SessionLog(Sess, 'DONE', '成功', RelPath, TotalSize, FinalSha,
-            Encrypted, '100.0%', FinalFile, DoneSrc, DoneSpeed,
-            'SHA-256 校验通过，已落盘');
           Hdr := JsonNew;
           JsonPutStr(Hdr, 'cmd', CMD_DONE_ACK);
           JsonPutBool(Hdr, 'ok', True);

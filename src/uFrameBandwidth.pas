@@ -15,9 +15,9 @@ type
     lblSendLimit: TLabel;
     lblRecvLimit: TLabel;
     lblBandwidthHint: TLabel;
-    chkLimitSend: TW11CheckBox;
+    chkLimitSend: TCheckBox;
     edtSendLimit: TW11TextBox;
-    chkLimitRecv: TW11CheckBox;
+    chkLimitRecv: TCheckBox;
     edtRecvLimit: TW11TextBox;
     procedure chkLimitClick(Sender: TObject);
   public

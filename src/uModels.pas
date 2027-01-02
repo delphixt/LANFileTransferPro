@@ -16,7 +16,7 @@ uses
 const
   { 版本与协议常量 }
   APP_NAME       = '网驿 . 局域网高速加密传输工具';
-  APP_VERSION    = 'V0.17';
+  APP_VERSION    = 'V0.18';
   PROTO_VERSION  = '1.0';
   DEF_TCP_PORT   = 7878;   // 原生 TCP 协议端口
   DEF_WEB_PORT   = 8090;   // 网页桥接端口（HTTP）
@@ -214,6 +214,10 @@ function GRecvSessions: TRecvSessionList;
 { 远端共享下载速率（供速度曲线与界面显示，独立于普通收发通道） }
 procedure SetShareSpeedBps(AValue: Double);
 function GetShareSpeedBps: Double;
+{ V0.18：共享上传速率（远端共享页上传 + 共享服务端接收上传），按 AKey 槽位累计求和 } 
+procedure SetShareUploadSpeedBps(AKey: Integer; AValue: Double);
+procedure ClearShareUploadSpeedBps(AKey: Integer);
+function GetShareUploadSpeedBps: Double;
 { 远端共享任务进度（供主窗体状态栏与任务栏图标显示，线程安全） }
 procedure SetShareProgress(const AFile: string; ADone, ATotal: Int64; AActive: Boolean);
 function GetShareProgress(out AFile: string; out ADone, ATotal: Int64;
@@ -397,6 +401,73 @@ begin
   GShareSpeedLock.Enter;
   try
     Result := FShareSpeedBps;
+  finally
+    GShareSpeedLock.Leave;
+  end;
+end;
+
+{ V0.18：共享上传速率槽位（最多 16 路并发：远端共享页上传 + 共享服务端 STOR 接收） }
+const
+  MAX_SHARE_UP_SLOTS = 16;
+var
+  FShareUpUsed: array[0..MAX_SHARE_UP_SLOTS - 1] of Boolean;
+  FShareUpKeys: array[0..MAX_SHARE_UP_SLOTS - 1] of Integer;
+  FShareUpSpeeds: array[0..MAX_SHARE_UP_SLOTS - 1] of Double;
+
+procedure SetShareUploadSpeedBps(AKey: Integer; AValue: Double);
+var
+  I, FreeIdx: Integer;
+begin
+  if AValue < 0 then AValue := 0;
+  GShareSpeedLock.Enter;
+  try
+    FreeIdx := -1;
+    for I := 0 to MAX_SHARE_UP_SLOTS - 1 do
+    begin
+      if FShareUpUsed[I] and (FShareUpKeys[I] = AKey) then
+      begin
+        FShareUpSpeeds[I] := AValue;
+        Exit;
+      end;
+      if (not FShareUpUsed[I]) and (FreeIdx < 0) then FreeIdx := I;
+    end;
+    if FreeIdx >= 0 then
+    begin
+      FShareUpUsed[FreeIdx] := True;
+      FShareUpKeys[FreeIdx] := AKey;
+      FShareUpSpeeds[FreeIdx] := AValue;
+    end;
+  finally
+    GShareSpeedLock.Leave;
+  end;
+end;
+
+procedure ClearShareUploadSpeedBps(AKey: Integer);
+var
+  I: Integer;
+begin
+  GShareSpeedLock.Enter;
+  try
+    for I := 0 to MAX_SHARE_UP_SLOTS - 1 do
+      if FShareUpUsed[I] and (FShareUpKeys[I] = AKey) then
+      begin
+        FShareUpUsed[I] := False;
+        FShareUpSpeeds[I] := 0;
+      end;
+  finally
+    GShareSpeedLock.Leave;
+  end;
+end;
+
+function GetShareUploadSpeedBps: Double;
+var
+  I: Integer;
+begin
+  Result := 0;
+  GShareSpeedLock.Enter;
+  try
+    for I := 0 to MAX_SHARE_UP_SLOTS - 1 do
+      if FShareUpUsed[I] then Result := Result + FShareUpSpeeds[I];
   finally
     GShareSpeedLock.Leave;
   end;

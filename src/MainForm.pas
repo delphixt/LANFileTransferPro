@@ -2,6 +2,9 @@ unit MainForm;
 
 { 主窗体：发送 / 接收 / 远端共享 / 运行日志 / 曲线 / 设置 + 菜单 + 状态栏
   设计期组件全部布置在 MainForm.dfm 中，代码不做任何界面控件创建（仅设值与刷新）。
+  V0.18：共享页签完成提醒（tsShare 纳入 MarkTabAlert，旧实现被丢弃永不点亮）；实时速度曲线新增
+  “共享上传”独立曲线与橙色图例（远端共享上传 + 共享服务端 STOR 接收速度）；状态栏共享上传速度；
+  修复 DFM 带引号 #数字字面量（右键菜单/显示按钮运行时显示 #27983...）；统一 SHA-256 文案。
   V0.17：tvSettingsChange 签名与 OnChange 对齐（编译报错修复）；设置关闭时无条件保存、复选框立即落盘；
   接收服务/网页端默认关闭；删 LVS/TVS_EX_DOUBLEBUFFER 修复页签重绘残留；接收端说明文字动态高度；
   大文件校验实时反馈（状态栏/日志/树节点 + 独立校验进度）；哈希引擎改 CNG BCrypt（约 5 倍提速）。
@@ -217,6 +220,8 @@ type
     FRecvTabAlert: Boolean;                  // 接收页有新完成项且用户不在该页
     FSendTabCaption: string;                 // 原始页签名（提醒后恢复）
     FRecvTabCaption: string;
+    FShareTabAlert: Boolean;                 // V0.18：共享页有新完成项且用户不在该页
+    FShareTabCaption: string;
     FLastPartCleanup: DWORD;                 // .lfpart 清理节流
     FLastBarState: Integer;                  // 任务栏进度状态缓存，避免重复 COM 调用
     FLastBarPct: Integer;
@@ -280,6 +285,7 @@ type
     FChartSend: array[0..119] of Double;      // 采样：发送速度 B/s
     FChartRecv: array[0..119] of Double;      // 采样：接收速度 B/s
     FChartShare: array[0..119] of Double;     // 采样：远端共享下载速度 B/s（独立通道，不与普通接收混用）
+    FChartShareUp: array[0..119] of Double;   // V0.18：共享上传速度 B/s（远端共享上传 + 共享服务端接收上传）
     FChartCount: Integer;
     FChartBmp: TBitmap;                       // 曲线离屏缓冲：整幅绘制后一次贴图，消除文字闪烁
     procedure RefreshMachineInfo;
@@ -482,6 +488,10 @@ begin
   FRecvTabAlert := False;
   FSendTabCaption := tsSend.Caption;
   FRecvTabCaption := tsRecv.Caption;
+  FShareTabAlert := False;
+  FShareTabCaption := tsShare.Caption;
+  lblChartHint.Caption := '红色=发送速度，蓝色=接收速度，绿色=共享下载速度，橙色=共享上传速度；纵轴 MB/s，采样持续到点击“停止实时曲线”，切换页签也继续记录';
+  lblChartHint.Width := lblChartHint.Canvas.TextWidth(lblChartHint.Caption) + 4;
   FLastPartCleanup := GetTickCount;
   FLastBarState := -1;
   FLastBarPct := -1;
@@ -507,6 +517,7 @@ begin
   FillChar(FChartSend, SizeOf(FChartSend), 0);
   FillChar(FChartRecv, SizeOf(FChartRecv), 0);
   FillChar(FChartShare, SizeOf(FChartShare), 0);
+  FillChar(FChartShareUp, SizeOf(FChartShareUp), 0);
   // V0.17：移除 LVS_EX_DOUBLEBUFFER / TVS_EX_DOUBLEBUFFER。
   // 在 Delphi 7（含主题化页签切换补丁）下，ListView/TreeView 的双缓冲扩展样式会在
   // TPageControl 切换时保留旧页面的后台缓冲像素，导致“多个页面显示其他页面残留”。
@@ -1569,7 +1580,7 @@ end;
 procedure TMainForm.tmrChartTimer(Sender: TObject);
 var
   I: Integer;
-  SendSpd, RecvSpd, ShareSpd: Double;
+  SendSpd, RecvSpd, ShareSpd, ShareUpSpd: Double;
 begin
   if not FChartOn then Exit;
   // V0.4 修正：切换页签不能停止采样；采样始终继续，只有本页可见时才重绘，
@@ -1592,19 +1603,22 @@ begin
   finally
     GRecvLock.Leave;
   end;
-  // 远端共享下载与普通收发并行时各占一条独立曲线，互不覆盖、互不混算
+  // 远端共享下载/上传与普通收发并行时各占一条独立曲线，互不覆盖、互不混算
   ShareSpd := GetShareSpeedBps;
+  ShareUpSpd := GetShareUploadSpeedBps;
 
   if FChartCount >= Length(FChartSend) then
   begin
     Move(FChartSend[1], FChartSend[0], (Length(FChartSend) - 1) * SizeOf(Double));
     Move(FChartRecv[1], FChartRecv[0], (Length(FChartRecv) - 1) * SizeOf(Double));
     Move(FChartShare[1], FChartShare[0], (Length(FChartShare) - 1) * SizeOf(Double));
+    Move(FChartShareUp[1], FChartShareUp[0], (Length(FChartShareUp) - 1) * SizeOf(Double));
     FChartCount := Length(FChartSend) - 1;
   end;
   FChartSend[FChartCount] := SendSpd;
   FChartRecv[FChartCount] := RecvSpd;
   FChartShare[FChartCount] := ShareSpd;
+  FChartShareUp[FChartCount] := ShareUpSpd;
   Inc(FChartCount);
   if pgcMain.ActivePage = tsChart then
     pbChartPaint(imgChart);
@@ -1659,6 +1673,7 @@ begin
     if FChartSend[I] > MaxV then MaxV := FChartSend[I];
     if FChartRecv[I] > MaxV then MaxV := FChartRecv[I];
     if FChartShare[I] > MaxV then MaxV := FChartShare[I];
+    if FChartShareUp[I] > MaxV then MaxV := FChartShareUp[I];
   end;
   MaxMB := MaxV / 1048576.0;
   if MaxMB < 1 then MaxMB := 1;
@@ -1701,6 +1716,11 @@ begin
     C.MoveTo(XOf(0), YOf(FChartShare[0]));
     for I := 1 to FChartCount - 1 do
       C.LineTo(XOf(I), YOf(FChartShare[I]));
+
+    C.Pen.Color := RGB(255, 128, 0);
+    C.MoveTo(XOf(0), YOf(FChartShareUp[0]));
+    for I := 1 to FChartCount - 1 do
+      C.LineTo(XOf(I), YOf(FChartShareUp[I]));
     C.Pen.Width := 1;
   end;
 
@@ -1710,15 +1730,18 @@ begin
   C.TextOut(L + 70, 0, '■ 接收');
   C.Font.Color := clGreen;
   C.TextOut(L + 140, 0, '■ 共享下载');
+  C.Font.Color := RGB(255, 128, 0);
+  C.TextOut(L + 220, 0, '■ 共享上传');
   C.Font.Color := clGray;
   if FChartCount > 0 then
-    C.TextOut(L + 250, 0,
-      Format('当前：发送 %s  接收 %s  共享下载 %s',
+    C.TextOut(L + 310, 0,
+      Format('当前：发送 %s  接收 %s  共享下载 %s  共享上传 %s',
       [FormatSpeed(FChartSend[FChartCount - 1]),
        FormatSpeed(FChartRecv[FChartCount - 1]),
-       FormatSpeed(FChartShare[FChartCount - 1])]))
+       FormatSpeed(FChartShare[FChartCount - 1]),
+       FormatSpeed(FChartShareUp[FChartCount - 1])]))
   else
-    C.TextOut(L + 250, 0, '点击"显示实时曲线"开始采样');
+    C.TextOut(L + 310, 0, '点击"显示实时曲线"开始采样');
   imgChart.Picture.Bitmap.Assign(FChartBmp);
   imgChart.Invalidate;
 end;
@@ -1732,6 +1755,7 @@ begin
     FillChar(FChartSend, SizeOf(FChartSend), 0);
     FillChar(FChartRecv, SizeOf(FChartRecv), 0);
     FillChar(FChartShare, SizeOf(FChartShare), 0);
+    FillChar(FChartShareUp, SizeOf(FChartShareUp), 0);
     FChartOn := True;
     tmrChart.Enabled := True;
     btnShowChart.Caption := '停止实时曲线';
@@ -1744,6 +1768,7 @@ begin
     FillChar(FChartSend, SizeOf(FChartSend), 0);
     FillChar(FChartRecv, SizeOf(FChartRecv), 0);
     FillChar(FChartShare, SizeOf(FChartShare), 0);
+    FillChar(FChartShareUp, SizeOf(FChartShareUp), 0);
     btnShowChart.Caption := '显示实时曲线';
     pbChartPaint(imgChart); // 点停止立即清空并重画
   end;
@@ -1769,6 +1794,11 @@ begin
     { 进入接收页视为"已看到全部接收状态"：重置为未检测态。
       若此刻仍有真实会话在传输，下一 tick 会重新由无到有给出提醒。 }
     FWasReceiving := False;
+  end;
+  if pgcMain.ActivePage = tsShare then
+  begin
+    FShareTabAlert := False;
+    tsShare.Caption := FShareTabCaption;
   end;
   { V0.7：按需触发--进入设置页才采集本机信息并启动网页端；
     进入接收页才启动 TCP 接收服务；启动时不启动任何监听。 }
@@ -1810,6 +1840,7 @@ begin
   begin
     if APage = tsSend then Mark := '【已完成】'
     else if APage = tsRecv then Mark := '【传输中】'
+    else if APage = tsShare then Mark := '【共享完成】'
     else Exit;
   end;
   if pgcMain.ActivePage = APage then Exit;   // 当前页不提醒
@@ -1823,6 +1854,12 @@ begin
   begin
     tsRecv.Caption := FRecvTabCaption + ' ' + Mark;
     FRecvTabAlert := True;                   // 开始/完成可再次标记
+  end
+  else if APage = tsShare then
+  begin
+    // V0.18：共享页签提醒（旧实现只处理 tsSend/tsRecv，共享完成标记被直接丢弃，标签永远不亮）
+    tsShare.Caption := FShareTabCaption + ' ' + Mark;
+    FShareTabAlert := True;
   end
   else Exit;
 end;
@@ -1848,7 +1885,11 @@ begin
     K := tkInfo;
   end;
   if pgcMain.ActivePage <> tsShare then
-    MarkTabAlert(tsShare, '【共享完成】');
+  begin
+    if AKind = snSuccess then MarkTabAlert(tsShare, '【共享完成】')
+    else if AKind = snError then MarkTabAlert(tsShare, '【共享失败】')
+    else MarkTabAlert(tsShare, '【共享提示】');
+  end;
   { 严格遵循「界面与提醒」设置：0=Toast 常驻轻提示，1=弹窗 }
   DoDonePrompt(AMsg, K);
 end;
@@ -2354,6 +2395,8 @@ begin
     S0 := Format('校验 SHA-256 %d%%', [RecvVerifyPct])
   else if RecvActiveCount > 0 then
     S0 := Format('接收中：%d 个会话', [RecvActiveCount])
+  else if GetShareUploadSpeedBps > 0 then
+    S0 := Format('共享上传中：%s', [FormatSpeed(GetShareUploadSpeedBps)])
   else
     S0 := Format('空闲（发送队列 %d 项）', [FSendCountCache]);
   SetPanelText(sbMain.Panels[0], S0);

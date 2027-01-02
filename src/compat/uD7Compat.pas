@@ -26,9 +26,11 @@ type
   TBoolDynArray = array of Boolean;
   TObjDynArray = array of TObject;
 
-  { V0.17：增量 SHA-256 优先使用 Windows CNG BCrypt（C 实现 + 系统加速），
-    bcrypt.dll 不可用（如极老系统）时自动回退 CnPack CnSHA2 纯 Pascal 实现。
-    旧实现纯 Pascal 实测仅约 40MB/s，2GB 文件校验约 50 秒；CNG 后可提升数倍。 }
+  { V0.18：启动自检（KAT）通过才启用 CNG BCrypt，失败自动回退 CnSHA2；
+    增量 SHA-256 优先使用 Windows CNG BCrypt（C 实现 + 系统加速），
+    bcrypt.dll 不可用（如极老系统）或开机已知答案自检（KAT）失败时，自动回退 CnPack CnSHA2 纯 Pascal 实现。
+    旧实现纯 Pascal 实测仅约 40MB/s，2GB 文件校验约 50 秒；CNG 后实测约 200MB/s。
+    测试/排障可用环境变量 LFT_SHA_FORCE_CNPACK=1 强制走 CnSHA2 回退路径（结果与 CNG 完全一致）。 }
   TSha256Hash = class
   private
     FCtx: TCnSHA256Context;
@@ -398,12 +400,51 @@ var
   GBCryptCloseAlg: TBCryptCloseAlgorithmProvider = nil;
   GBCryptGetProp: TBCryptGetProperty = nil;
 
+{ V0.18：CNG 已知答案自检（NIST SHA-256("abc") = ba7816bf...15ad）。
+  开机首次使用前执行一次；返回 False 则视为 CNG 不可靠，整体回退 CnSHA2。 }
+function BCryptSelfTest: Boolean;
+const
+  EXPECT: array[0..31] of Byte = (
+    $ba, $78, $16, $bf, $8f, $01, $cf, $ea, $41, $41, $40, $de, $5d, $ae, $22, $23,
+    $b0, $03, $61, $a3, $96, $17, $7a, $9c, $b4, $10, $ff, $61, $f2, $00, $15, $ad);
+var
+  H: THandle;
+  ObjBase, ObjBuf: Pointer;
+  ObjLen: ULONG;
+  OutB: array[0..31] of Byte;
+  Data: array[0..2] of AnsiChar;
+begin
+  Result := False;
+  ObjLen := GBCryptAlgObjLen;
+  if ObjLen = 0 then Exit;
+  GetMem(ObjBase, ObjLen + 64);
+  try
+    ObjBuf := Pointer((Integer(ObjBase) + 63) and not 63);
+    H := 0;
+    if GBCryptCreateHashFn(GBCryptAlg, H, PByte(ObjBuf), ObjLen, nil, 0, 0) <> 0 then Exit;
+    try
+      Data[0] := 'a'; Data[1] := 'b'; Data[2] := 'c';
+      if GBCryptHashDataFn(H, PByte(@Data[0]), 3, 0) <> 0 then Exit;
+      FillChar(OutB, SizeOf(OutB), 0);
+      if GBCryptFinishHashFn(H, PByte(@OutB[0]), 32, 0) <> 0 then Exit;
+      Result := CompareMem(@OutB[0], @EXPECT[0], 32);
+    finally
+      GBCryptDestroyHashFn(H);
+    end;
+  finally
+    FreeMem(ObjBase);
+  end;
+end;
+
 function EnsureBCrypt: Boolean;
 var
   Lib: THandle;
   ObjLen: ULONG;
   Tmp: ULONG;
   AlgId, ObjProp: WideString;
+  ForceCn: Boolean;
+  EnvBuf: array[0..15] of Char;
+  EnvLen: DWORD;
 begin
   if GBCryptState = 1 then
   begin
@@ -420,6 +461,10 @@ begin
   try
     if GBCryptState = 0 then
     begin
+      FillChar(EnvBuf, SizeOf(EnvBuf), 0);
+      EnvLen := Windows.GetEnvironmentVariable(PChar('LFT_SHA_FORCE_CNPACK'), EnvBuf, SizeOf(EnvBuf));
+      ForceCn := (EnvLen > 0) and (EnvBuf[0] = '1');
+      if not ForceCn then
       Lib := LoadLibrary('bcrypt.dll');
       if Lib <> 0 then
       begin
@@ -437,7 +482,7 @@ begin
         begin
           AlgId := 'SHA256';
           ObjProp := 'ObjectLength';
-          if GBCryptOpenAlg(GBCryptAlg, PWideChar(AlgId), nil, 0) = 0 then
+          if (not ForceCn) and (GBCryptOpenAlg(GBCryptAlg, PWideChar(AlgId), nil, 0) = 0) then
           begin
             ObjLen := 0;
             Tmp := 0;
@@ -445,13 +490,17 @@ begin
                  SizeOf(ObjLen), Tmp, 0) = 0) and (ObjLen > 0) then
             begin
               GBCryptAlgObjLen := ObjLen;
-              GBCryptState := 1;
-              Result := True;
-            end
-            else
+              if BCryptSelfTest then
+              begin
+                GBCryptState := 1;
+                Result := True;
+              end;
+            end;
+            if not Result then
             begin
               GBCryptCloseAlg(GBCryptAlg, 0);
               GBCryptAlg := 0;
+              GBCryptAlgObjLen := 0;
             end;
           end;
         end;

@@ -1,8 +1,8 @@
-﻿# 网驿 · 局域网高速加密传输工具 V0.17（Delphi 7 版 LANFileTransferPro）
+﻿# 网驿 · 局域网高速加密传输工具 V0.18（Delphi 7 版 LANFileTransferPro）
 
 一个**单文件、零运行时依赖**的局域网文件/文件夹传输工具：TCP 直连、AES-256-GCM 加密、断点续传、SHA-256 终验、完整保留目录结构；内置网页端与 FTP 式共享会话，支持多共享目录、重命名与递归删除。
 
-- 版本：**V0.17**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
+- 版本：**V0.18**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
 - 平台：Windows 7 及以上（32 位，RTL/VCL 与第三方组件全部静态链接进单个 EXE）
 - 仓库：仅包含源码与运行/编译必需的说明文档；不含配置、日志、构建产物与本机资料
 
@@ -53,7 +53,7 @@
 ```
 
 3. 输出为工程目录下的 `LanFileTransfer.exe`，单文件静态链接，不依赖外部 BPL/DLL。
-4. 源码与 DFM 为 GBK/CRLF；`LanFileTransfer.res` 由 `LanFileTransfer.rc` 经 `brcc32` 生成（含 BMP 格式多尺寸图标 + V0.17 VERSIONINFO，无 STRINGTABLE，避免 `Duplicate resource(s)` / `Internal error: LA30`）：
+4. 源码与 DFM 为 GBK/CRLF；`LanFileTransfer.res` 由 `LanFileTransfer.rc` 经 `brcc32` 生成（含 BMP 格式多尺寸图标 + V0.18 VERSIONINFO，无 STRINGTABLE，避免 `Duplicate resource(s)` / `Internal error: LA30`）：
    ```bat
    <Delphi7>\Bin\brcc32.exe -c936 -l0804 -fo LanFileTransfer.res LanFileTransfer.rc
    ```
@@ -72,6 +72,14 @@
 
 ## 版本要点
 
+- **V0.18**（共享上传速度曲线 / 页签完成提醒 / DFM 字面量 `#数字` 修复 / SHA-256 引擎可靠性）：
+  - **实时速度曲线新增“共享上传”**：`uModels` 新增共享上传速率槽位（`SetShareUploadSpeedBps/ClearShareUploadSpeedBps/GetShareUploadSpeedBps`），远端共享上传与共享服务端 `STOR` 接收上传都纳入采样；曲线新增橙色第 4 条曲线、图例“■ 共享上传”、当前值“共享上传 xx”、状态栏“共享上传中：xx”；实测 harness 采样 8MB/s 正常绘制。
+  - **传输完成后页签不亮修复**：`MarkTabAlert` 旧实现只处理发送/接收，`tsShare` 的 `【共享完成】` 被丢弃；现支持共享页签标记（成功/失败/提示），`pgcMainChange` 进入共享页还原标题；实测“远端共享 【共享完成】”正常点亮与还原。
+  - **`#27983#35272…` 真乱码根治**：根因是 DFM 中带单引号的 `#数字` 是字面文本（非转义），`uFrameShareBrowse.dfm` 的保存目录右键菜单 8 项、显示按钮与 `uFrameShare.dfm` 的显示按钮共 12 处被引号包住；已全部解码为中文并全仓扫描确认 0 处残留，实测菜单显示“浏览保存目录/桌面/我的文档/下载/程序目录/接收保存目录/日志目录/共享目录”。
+  - **SHA-256 引擎可靠性**：新增 CNG 开机已知答案自检（KAT，SHA256("abc") 标准值），失败或 `bcrypt.dll` 不可用自动回退 CnSHA2；`LFT_SHA_FORCE_CNPACK=1` 可强制回退测试；双引擎 NIST 向量与 Python hashlib 实测一致（800MB 摘要一致，耗时 CNG 4.27s vs CnSHA2 21.1s）。详细可靠性对比见开发文档 V0.18 章节。
+  - **算法命名核对**：源码、界面与日志统一显示 SHA-256，本轮以原始字节与截图核对无残留笔误。
+  - **版本号**：0.17→0.18，`APP_VERSION`、DPR/源码头注释、资源 VERSIONINFO、标题/关于/README 全部同步。
+
 - **V0.17**（编译修复 / 设置持久化 / 默认关闭 / 页签残留 / 大文件校验反馈 / 日志瘦身 / 稳定性总排查）：
   - **Delphi 7 编译报错修复**：`TMainForm.tvSettingsChange` 参数改为 `(Sender: TObject; Node: TTreeNode)`，与 `tvSettings.OnChange` 一致；`dcc32 -B` 全量 0 Error。
   - **设置重启不保存**：`FormDestroy` 先 `SaveFromControls` 再 `SaveSettings`；补齐保存目录/接收服务/网页端/上次目标主机与端口的读写；两个服务复选框勾选即落盘；重启恢复退出前状态（含不点保存直接关窗）。
@@ -82,7 +90,7 @@
   - **日志瘦身方案**：分级节流（`RETRP/STORP` 1s、`SHAREP` 2s、`HASHP` 500ms、`Synchronize` 100ms、共享 `VERIFY` ≥900ms、接收端校验日志 5%、续传哈希 10%）；容量硬上限（内存环 400 条；CSV 8MB×4 片/日，超出仅保留内存环）。
   - **共享临时文件隔离**：`LIST` 与路径解析过滤上传临时文件 `*.~sharetmp.*`，避免半截上传内容被列出/下载。
   - **评审与排查记录**：本轮性能/安全隐患逐项列表、常规/共享失败原因逐字清单、稳定性影响矩阵、旧要求复核表见 `docs/开发文档.md` / `docs/修复记录.md` 的「V0.17 专项」章节。
-  - **风格说明**：DFM 中的 `#27983#35272…` 是 Delphi 7 文本 DFM 对中文的标准转义，界面运行时显示正常中文，不是乱码或输出错误。
+  - **风格说明**：DFM 中未加引号的 `#27983#35272…` 是 Delphi 7 文本 DFM 对中文的标准转义；但带单引号的 `'#…'` 是字面文本（V0.18 已逐处修复并全仓扫描清零，详见 V0.18 条目与开发文档）。
   - **版本号**：0.16→0.17，`uModels.APP_VERSION = 'V0.17'`、DPR/源码头注释、资源 VERSIONINFO、关于/标题/README 全部同步。
 
 - **V0.16**（可用性恢复 / 安全 / 资源编译专项）：
@@ -95,7 +103,7 @@
   - **接收端页签残留**：`pgcMainChange` 末尾对当前页 `InvalidateRect + RedrawWindow(RDW_ERASE|INVALIDATE|ALLCHILDREN|FRAME|UPDATENOW)`，消除 Delphi 7 `TPageControl` 切换后背景不重绘的旧界面残留。
   - **Delphi 7 编译崩溃**（`[Fatal Error] Internal error: LA30` / `Duplicate resource(s) Type 6 (STRING) ID 65040..65122` / `RLINK32.DLL` 访问冲突）：旧 `LanFileTransfer.res` 损坏且含重复 STRINGTABLE；新建 `LanFileTransfer.rc`（BMP 图标 + VERSIONINFO 0.16.0.0，无字符串表），`brcc32` 重新生成 `LanFileTransfer.res`，`dcc32 -B` 全量编译 0 Error。
   - **网页端列目录摘要缓存**：`uWebBridge.ShaOfFile` 缓存键补全修改日期（旧键只有当日毫秒时间，跨天同大小修改会命中旧哈希）。
-  - **DFM 中的 `#数字` 说明**：`.dfm` 内的 `#27983#35272…` 是 Delphi 7 文本 DFM 对非 ANSI 字符（中文）的标准编码，不是程序输出；界面运行显示正常，映射见开发文档。
+  - **DFM 中的 `#数字` 说明**：未加引号的 `#27983#35272…` 是 DFM 对中文的标准编码；带引号字面量的显示问题在 V0.18 定位并修复。
   - **版本号**：0.15→0.16，`uModels.APP_VERSION = 'V0.16'`、DPR/源码头注释、资源 VERSIONINFO、关于/标题/README 全部同步。
 
 - **V0.15**（稳定性 / 安全 / 日志专项）：

@@ -1,6 +1,8 @@
 unit uFrameShareBrowse;
 
-{ 方案 B：远端共享浏览与选择性接收 Frame（V0.17，设计期嵌入主窗体 tsShare，接收端主动连接共享方）
+{ 方案 B：远端共享浏览与选择性接收 Frame（V0.18，设计期嵌入主窗体 tsShare，接收端主动连接共享方）
+  V0.18：上传完成速度写入“共享上传”独立通道（SetShareUploadSpeedBps），不再与共享下载混用；
+         修复 DFM 中带引号的 #数字字面量（保存目录右键菜单与显示按钮）；SHA-256 文案统一为 SHA-256。
   V0.17：SetVerifyHandler 接入校验进度回调，状态栏显示「SHA-256 校验中 xx%（a / b）」；
          SHAREP 进度日志节流 2s、Synchronize 节流 100ms，校验期间不再一直显示“传输中”。
   V0.16：批量下载单个文件失败不再中断整批，统计成功/失败数并在结束时统一提示；
@@ -434,7 +436,11 @@ begin
       FSpeedBps := (FGrandDone - FSpeedBytes) * 1000.0 / Dt;
       FSpeedBytes := FGrandDone;
       FSpeedTick := NowTick;
-      SetShareSpeedBps(FSpeedBps);
+      { V0.18：上传走“共享上传”独立通道，下载走“共享下载”通道，速度曲线可分别显示 }
+      if FWork = bwUpload then
+        SetShareUploadSpeedBps(0, FSpeedBps)
+      else
+        SetShareSpeedBps(FSpeedBps);
     end;
   end;
 
@@ -586,6 +592,8 @@ begin
               FLastSyncTick := 0;
               FFailCount := 0;
               FFirstErr := '';
+              SetShareSpeedBps(0);
+              ClearShareUploadSpeedBps(0);
               for I := 0 to FFileCount - 1 do
               begin
                 CheckStop;
@@ -638,6 +646,8 @@ begin
             FLastSyncTick := 0;
             FVerifyDone := 0;
             FVerifyTotal := 0;
+            SetShareSpeedBps(0);
+            ClearShareUploadSpeedBps(0);
             Synchronize(SyncProgress);
             Client.Upload(FPath, FLocalFile, BrowseProgressCallback, Self);
             FVerifyDone := 0;
@@ -679,6 +689,7 @@ begin
     end;
   finally
     SetShareSpeedBps(0);
+    ClearShareUploadSpeedBps(0);
     SetShareProgress('', 0, 0, False);
     try Client.Quit; except end;
     Client.Free;
@@ -1177,6 +1188,7 @@ begin
   FCanStop := False;
   btnShareStop.Enabled := False;
   SetShareSpeedBps(0);
+  ClearShareUploadSpeedBps(0);
   SetShareProgress('', 0, 0, False);
   if ACancelled then
   begin
@@ -1912,6 +1924,7 @@ begin
   tvFiles.Items.Clear;
   ResetBars;
   SetShareSpeedBps(0);
+  ClearShareUploadSpeedBps(0);
   ApplyPermButtons;
   FillHostCombo;
   lblStatus.Caption := '已断开与共享方的浏览会话。';

@@ -14,6 +14,9 @@ unit uShareSession;
        写命令逐条校验权限，未授权一律返回 READ_ONLY；
     5. 文件数据沿用 LANTCP v1.0 的 DATA 帧 + AES-256-GCM 分块加密，
        nonce = nonceBase(4) + 块偏移(8)，接收端做 SHA-256 整文件终验。
+  V0.18：
+     - 新增共享上传速率统计：STOR 接收循环按 500ms 采样调用 SetShareUploadSpeedBps（线程槽位），
+       供实时速度曲线“共享上传”曲线使用；SHA-256 文案统一为 SHA-256。
   V0.17：
      - 新增 HASHP 校验进度帧：RETR/STOR 请求带 prog=true 时，服务端整文件哈希
        （探测/上传落盘校验）按 500ms 推送 cmd/stage/done/total/pct；
@@ -987,7 +990,8 @@ var
   Hdr, J: TJSONObject;
   Frame: TRecvFrame;
   ChunkSize, Chunks: Integer;
-  T0, LastLogTick: DWORD;
+  T0, LastLogTick, SpeedTick: DWORD;
+  SpeedBytes: Int64;
   Overwritten: Boolean;
   RootIdx: Integer;
   ProgReq: Boolean;
@@ -1005,6 +1009,8 @@ begin
   Overwritten := False;
   T0 := GetTickCount;
   LastLogTick := T0;
+  SpeedTick := T0;
+  SpeedBytes := 0;
   try
     try
       Rel := JsonStr(AReq, 'path');
@@ -1125,6 +1131,14 @@ begin
             if PlainLen > 0 then FS.WriteBuffer(Plain[0], Integer(PlainLen));
             Inc(Done, PlainLen);
             Inc(Chunks);
+            { V0.18：共享服务端接收上传速率（500ms 采样，按线程槽位发布到速度曲线） }
+            if GetTickCount - SpeedTick >= 500 then
+            begin
+              SetShareUploadSpeedBps(GetCurrentThreadId,
+                (Done - SpeedBytes) * 1000.0 / (GetTickCount - SpeedTick + 1));
+              SpeedTick := GetTickCount;
+              SpeedBytes := Done;
+            end;
             { V0.17：服务端上传进度日志降频为 1 秒一条 }
             if (GetTickCount - LastLogTick >= 1000) or (Done >= Size) then
             begin
@@ -1223,6 +1237,7 @@ begin
       end;
     end;
   finally
+    ClearShareUploadSpeedBps(GetCurrentThreadId);
     if FS <> nil then FS.Free;
     if TmpPath <> '' then
     begin

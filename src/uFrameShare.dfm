@@ -138,7 +138,7 @@ object FrameShare: TFrameShare
       Top = 184
       Width = 60
       Height = 25
-      Caption = '#26174#31034'
+      Caption = 'œ‘ æ'
       TabOrder = 7
       OnClick = btnShowSharePassClick
     end

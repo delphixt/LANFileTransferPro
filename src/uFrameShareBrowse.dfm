@@ -108,7 +108,7 @@ object FrameShareBrowse: TFrameShareBrowse
       Top = 12
       Width = 54
       Height = 25
-      Caption = '#26174#31034'
+      Caption = '显示'
       TabOrder = 6
       OnClick = btnShowPassClick
     end
@@ -295,7 +295,7 @@ object FrameShareBrowse: TFrameShareBrowse
       Width = 958
       Height = 34
       AutoSize = False
-      Caption = #35831#36755#20837#20849#20139#26041#65288#23545#26041#30005#33041#65289#30340#23616#22495#32593' IP #19982#35775#38382#21475#20196#65292#28857#20987#12300#36830#25509#24182#27983#35272#12301#12290'
+      Caption = '请输入共享方（对方电脑）的局域网 IP 与访问口令，点击「连接并浏览」。'
       WordWrap = True
     end
     object btnRefresh: TW11Button
@@ -391,7 +391,7 @@ object FrameShareBrowse: TFrameShareBrowse
     Left = 712
     Top = 16
     object miReceive: TMenuItem
-      Caption = #25509#25910#27492#25991#20214'/#25991#20214#22841'
+      Caption = '接收此文件/文件夹'
       OnClick = miReceiveClick
     end
     object miDownloadChecked: TMenuItem
@@ -449,7 +449,7 @@ object FrameShareBrowse: TFrameShareBrowse
     Left = 808
     Top = 16
     object miSaveDirBrowse: TMenuItem
-      Caption = '#27983#35272#20445#23384#30446#24405...'
+      Caption = '浏览保存目录...'
       Tag = 0
       OnClick = miSaveDirClick
     end
@@ -457,37 +457,37 @@ object FrameShareBrowse: TFrameShareBrowse
       Caption = '-'
     end
     object miSaveDirDesktop: TMenuItem
-      Caption = '#26700#38754'
+      Caption = '桌面'
       Tag = 1
       OnClick = miSaveDirClick
     end
     object miSaveDirDocs: TMenuItem
-      Caption = '#25105#30340#25991#26723'
+      Caption = '我的文档'
       Tag = 2
       OnClick = miSaveDirClick
     end
     object miSaveDirDownloads: TMenuItem
-      Caption = '#19979#36733'
+      Caption = '下载'
       Tag = 3
       OnClick = miSaveDirClick
     end
     object miSaveDirApp: TMenuItem
-      Caption = '#31243#24207#30446#24405'
+      Caption = '程序目录'
       Tag = 4
       OnClick = miSaveDirClick
     end
     object miSaveDirSave: TMenuItem
-      Caption = '#25509#25910#20445#23384#30446#24405'
+      Caption = '接收保存目录'
       Tag = 5
       OnClick = miSaveDirClick
     end
     object miSaveDirLog: TMenuItem
-      Caption = '#26085#24535#30446#24405'
+      Caption = '日志目录'
       Tag = 6
       OnClick = miSaveDirClick
     end
     object miSaveDirShare: TMenuItem
-      Caption = '#20849#20139#30446#24405'
+      Caption = '共享目录'
       Tag = 7
       OnClick = miSaveDirClick
     end

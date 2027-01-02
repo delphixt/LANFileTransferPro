@@ -1,8 +1,8 @@
-﻿# 网驿 · 局域网高速加密传输工具 V0.11（Delphi 7 版 LANFileTransferPro）
+﻿# 网驿 · 局域网高速加密传输工具 V0.12（Delphi 7 版 LANFileTransferPro）
 
 一个**单文件、零运行时依赖**的局域网文件/文件夹传输工具：TCP 直连、AES-256-GCM 加密、断点续传、SHA-256 终验、完整保留目录结构；内置网页端与 FTP 式共享会话，支持多共享目录、重命名与递归删除。
 
-- 版本：**V0.11**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
+- 版本：**V0.12**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
 - 平台：Windows 7 及以上（32 位，RTL/VCL 与第三方组件全部静态链接进单个 EXE）
 - 仓库：仅包含源码与运行/编译必需的说明文档；不含配置、日志、构建产物与本机资料
 
@@ -68,6 +68,14 @@
 
 ## 版本要点
 
+- **V0.12**：
+  - 密码框全部改为原生 `TEdit` + `PasswordChar='*'`（替代 D7 下掩码乱码的 `TW11PasswordBox`），安全设置 / 共享会话 / 远端共享三处一致。
+  - 主状态栏统一为 6 段，取消共享独立 panel；发送、接收、远端共享的速度与总进度共用同一状态/速度/进度段，任务栏图标进度与完成提醒统一适用全部模块；传输期间任务栏进度按 `TBPF_NORMAL` 实时刷新。
+  - 设置树按类别拆分为「传输设置 / 共享设置 / 系统信息」三根节点；远端共享浏览由独立 Form 改为 `MainForm.dfm` 设计期嵌入的 `TFrameShareBrowse`（`{FrameShareBrowse: TFrame}`），DPR 不再 `CreateForm` 该窗体；原设置页残留控件清理完毕。
+  - 全部 `TW11CheckBox` 高度与宽度统一（共享设置页 7 个复选框高度 17→22），字体统一 `Microsoft YaHei UI / -12`；共享方 IP 默认留空，`FillHostCombo` 过滤并拒绝 `127.0.0.1 / localhost` 环回地址。
+  - 共享日志 250ms 节流输出 `RETRP / STORP / SHAREP` 块偏移、进度、速度、限速、加密与认证细节；`tmrRefreshTimer` 实时刷新状态栏与任务栏。
+  - 接收重名策略：同名同内容按大小与 SHA-256 跳过重传并保留原文件；同名不同内容自动另存为「名称 (1).扩展名」，绝不覆盖或删除用户原文件；接收页与远端共享保存目录下方常驻显示策略及最近处理结果。
+  - 版本号按 0.9→0.10→0.11→0.12 序列递增，关于、标题、日志前缀与文档同步更新。
 - **V0.11**：
   - 连接可用性：启动即开启 TCP 接收服务（默认勾选）与已配置网页端，目标地址自动补全 `127.0.0.1` 与当前本机 IP，避免历史 IP 过期导致无法连接；实测 `HELLO/HELLO_ACK` 握手成功。
   - IDE 兼容：Frame 单元注释统一 `{实例: TFrame}`、DFM 根实例与 DPR 注释严格一致，并修复 `uBrowseForm.dfm` 同行多属性语法异常。

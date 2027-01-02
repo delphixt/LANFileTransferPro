@@ -204,8 +204,12 @@ begin
     SendVerifyProgress(Ctx^.IO, Ctx^.Sess, Ctx^.Id, ADone, Ctx^.TotalSize);
 end;
 
+{ V0.12：ResolveRecvDuplicate 已上移到 uModels，供常规接收与远端共享下载共用 }
+
 procedure HandleSession(AContext: TIdContext);
 var
+  DupTarget: string;
+  ExistingSame: Boolean;
   Sess: TRecvSession;
   IO: TD7IO;
   PeerIP: string;
@@ -558,6 +562,37 @@ begin
         SpeedBytes := 0;
 
         FinalFile := TPath.Combine(GSettings.SaveDir, RelPath);
+        PartFile := TPath.Combine(TPath.Combine(GSettings.SaveDir, PART_DIR),
+          FId + '.part');
+        // V0.12：接收重名文件不覆盖、不删除用户已有文件。
+        // 同名同内容：跳过重传，终验通过后保留原文件；
+        // 同名不同内容：自动另存为「名称 (1).扩展名」，并将结果常驻显示在接收目录下方。
+        if TFile.Exists(FinalFile) then
+        begin
+          ExistingSame := False;
+          DupTarget := ResolveRecvDuplicate(FinalFile, Sha256Meta, TotalSize,
+            ExistingSame);
+          if ExistingSame then
+          begin
+            SetRecvDupNotice(Format('最近重名处理：%s 与已有文件同名同内容，已跳过重传并保留原文件。',
+              [RelPath]));
+            SessionLog(Sess, 'META', '重名同内容', RelPath, TotalSize, Sha256Meta,
+              Encrypted, '100.0%', FinalFile, SrcPath, '',
+              '检测到重名且内容一致，跳过数据重传，原文件保留不覆盖，等待 SHA-256 终验');
+          end
+          else
+          begin
+            // 新目标与原 .part 内容无关，清掉旧暂存以免把另一份数据续传进来
+            if TFile.Exists(PartFile) then TFile.Delete(PartFile);
+            FinalFile := DupTarget;
+            SetRecvDupNotice(Format('最近重名处理：%s 已自动另存为 %s（原文件保留未覆盖）。',
+              [RelPath, ExtractFileName(DupTarget)]));
+            SessionLog(Sess, 'META', '重名自动改名', RelPath, TotalSize, Sha256Meta,
+              Encrypted, '0.0%', FinalFile, SrcPath, '',
+              Format('目标已存在同名不同内容文件，自动改名为 "%s" 保存，原文件保留未覆盖',
+                [ExtractFileName(DupTarget)]), llWarn);
+          end;
+        end;
         // V0.4：目标同目录下已有"同名文件夹"时，不能把文件写到该路径。
         // 明确失败并保留原文件夹，不删除、不覆盖。
         if TDirectory.Exists(FinalFile) then
@@ -576,9 +611,6 @@ begin
           Hdr.Free;
           Continue;
         end;
-        PartFile := TPath.Combine(TPath.Combine(GSettings.SaveDir, PART_DIR),
-          FId + '.part');
-
         // 断点续传：偏移 = .part 已存在大小；若最终文件已完成则直接跳过
         Offset := PartFileSize(PartFile);
         if (Offset > TotalSize) then
@@ -847,7 +879,7 @@ begin
           // 避免"满长度但内容错"的死循环（V0.3）
           try
             if TFile.Exists(PartFile) then TFile.Delete(PartFile);
-            if TFile.Exists(FinalFile) then TFile.Delete(FinalFile);
+            // V0.12：绝不删除接收目录中可能已存在的同名用户文件，只清理自己的 .part 暂存
           except
           end;
           Inc(Sess.FailedCount);

@@ -2,7 +2,7 @@ unit MainForm;
 
 { 主窗体：发送 / 接收 / 远端共享 / 运行日志 / 曲线 / 设置 + 菜单 + 状态栏
   设计期组件全部布置在 MainForm.dfm 中，代码不做任何界面控件创建（仅设值与刷新）。
-  V0.11：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
+  V0.12：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
   布置在 MainForm.dfm 中，控件全部设计期创建）；仅「接收保存目录」与「共享本地保存目录」
   使用 TInlineEdit，其余编辑框均为原生设计期控件；提示使用 StControls TStToast 设计期组件；
   共享会话支持多目录列表、重命名与递归删除非空目录。
@@ -20,7 +20,7 @@ uses
   IdHTTPServer, IdContext, uModels, uLog, uProtocol, IdBaseComponent, IdComponent,
   StToastManager, Buttons, FileCtrl,
   W11Buttons, W11Edits, W11Lists, W11Range, W11StatusBar, W11Window,
-  StTimeEdit, InlineEdit_vcl, uShareSession, uBrowseForm,
+  StTimeEdit, InlineEdit_vcl, uShareSession, uFrameShareBrowse,
   uFrameNet, uFrameBandwidth, uFrameSecurity, uFrameShare, uFrameUi,
   uFrameInfo, uFrameAbout;
 
@@ -61,6 +61,7 @@ type
     lblSendHint: TLabel;
     chkEnableRecv: TW11CheckBox;
     lblSaveDir: TLabel;
+    lblDupHint: TLabel;
     btnChooseDir: TW11Button;
     lvRecv: TListView;
     tvRecv: TTreeView;
@@ -139,6 +140,7 @@ type
     FFrameUi: TFrameUi;
     FFrameInfo: TFrameInfo;
     FFrameAbout: TFrameAbout;
+    FrameShareBrowse: TFrameShareBrowse;  // 设计期嵌入「远端共享」页签的浏览框架
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FormShow(Sender: TObject);
@@ -209,12 +211,12 @@ type
     FLastBarState: Integer;                  // 任务栏进度状态缓存，避免重复 COM 调用
     FLastBarPct: Integer;
     FLocalIPs: string;
-    FBrowseForm: TfrmBrowse;              // 嵌入「远端共享」页签的浏览窗体
     { --- V0.11：设置页（左侧树状分支 + 右侧 Frame 框架） --- }
     FSettingsFrames: array[0..6] of TFrame;
     FSettingsTreeReady: Boolean;
     FCurrentSettingsFrame: Integer;
-    FNodeShareSettings: TTreeNode;
+    FLastBarHrState: HRESULT;
+    FLastBarHrValue: HRESULT;
     { --- 发送树（需求(3)：按文件夹分支显示，可折叠展开） --- }
     FItemNodes: TTreeNodeList;              // 队列下标 -> 叶子节点
     FItemPct: TIntList;                  // 上次渲染的整数百分比
@@ -324,7 +326,6 @@ type
     function ShareRootListText: string;
     procedure FillHostCombo;
     procedure SaveFromControls;
-    procedure EmbedBrowseForm;
     function ConfirmRunningGuard: Boolean;
   public
     { 供界面自测与外部调用：折叠/恢复接收目录树（双击 splitter 也走这里） }
@@ -341,6 +342,8 @@ type
     procedure RefreshUiNow;
     function TaskbarProgressState: Integer;
     function TaskbarProgressPct: Integer;
+    function TaskbarProgressHrState: HRESULT;
+    function TaskbarProgressHrValue: HRESULT;
   private
     procedure FitStatusPanels;
     procedure AppMessage(var Msg: TMsg; var Handled: Boolean);
@@ -422,6 +425,8 @@ end;
 
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
+  FrameShareBrowse.InitFrame;
+  FrameShareBrowse.OnShareDone := ShareDonePrompt;
   Application.Title := APP_NAME + ' ' + APP_VERSION;
   // V0.11：StControls TStToast 组件在 MainForm.dfm 设计期创建并配置，代码不再创建任何界面组件。
   LoadSettings;
@@ -432,7 +437,6 @@ begin
   httpWeb.DefaultPort := StrToIntDef(FFrameNet.edtWebPort.Text, DEF_WEB_PORT);
   ForceDirectories(GSettings.SaveDir);
   ForceDirectories(GSettings.LogDir);
-  FFrameShare.OnSaveSettings := btnSaveSettingsClick;
   FFrameInfo.OnToast := ShowToast;
   LoadToControls;
   InitSettingsUI;
@@ -451,6 +455,8 @@ begin
   FLastPartCleanup := GetTickCount;
   FLastBarState := -1;
   FLastBarPct := -1;
+  FLastBarHrState := 0;
+  FLastBarHrValue := 0;
   FNeedRebuild := False;
   FInRebuild := False;
   InitTreeStructs;
@@ -488,7 +494,7 @@ begin
     现在合并到首次进入设置页的一次 GetMachineInfo 中，并顺便得到 FLocalIPs。 }
   FLocalIPs := '';
   FMachineInfoLoaded := False;
-  LogSimple('APP', '启动', Format('%s v%s 启动（本机=%s）',
+  LogSimple('APP', '启动', Format('%s %s 启动（本机=%s）',
     [APP_NAME, APP_VERSION, LocalHostName]));
   // 标题与关于模块：用常量动态生成，避免版本升级后 DFM 仍是旧版本号
   Self.Caption := APP_NAME + ' ' + APP_VERSION;
@@ -514,7 +520,6 @@ begin
   Application.OnMessage := AppMessage; // 标准 TSplitter 的双击由消息钩子接管
   // frmBrowse 在 DPR 中于 MainForm 之后由 Application.CreateForm 创建，
   // 因此在 FormShow 时再嵌入，保证 MainForm 仍是主窗体且浏览窗体已就绪。
-  if FBrowseForm = nil then EmbedBrowseForm;
   { V0.11：启动时自动开启接收服务与已配置的网页端，避免"程序无法连接"；
     启动阶段的端口异常只写日志，不弹模态窗阻断主界面。 }
   if not FMachineInfoLoaded then RefreshMachineInfo;
@@ -530,6 +535,7 @@ procedure TMainForm.FormDestroy(Sender: TObject);
 var
   N: Integer;
 begin
+  if FrameShareBrowse <> nil then FrameShareBrowse.CleanupFrame;
   DragAcceptFiles(Handle, False);
   Application.OnMessage := nil;
   // 先停 UI 定时器，避免窗体销毁过程中计时器回调继续访问已释放的控件/位图。
@@ -667,7 +673,7 @@ end;
 
 procedure TMainForm.InitSettingsUI;
 var
-  Root1, Root2: TTreeNode;
+  Root1, Root2, Root3: TTreeNode;
 begin
   if FSettingsTreeReady then Exit;
 
@@ -684,17 +690,19 @@ begin
   tvSettings.Items.BeginUpdate;
   try
     tvSettings.Items.Clear;
-    Root1 := tvSettings.Items.Add(nil, '基础设置');
+    Root1 := tvSettings.Items.Add(nil, '传输设置');
     AddSettingLeaf(Root1, '网络与传输', SF_NET);
     AddSettingLeaf(Root1, '带宽限制', SF_BANDWIDTH);
     AddSettingLeaf(Root1, '安全设置', SF_SECURITY);
     AddSettingLeaf(Root1, '界面与提醒', SF_UI);
-    Root2 := tvSettings.Items.Add(nil, '共享与系统');
-    FNodeShareSettings := AddSettingLeaf(Root2, '共享会话', SF_SHARE);
-    AddSettingLeaf(Root2, '本机信息', SF_INFO);
-    AddSettingLeaf(Root2, '关于', SF_ABOUT);
+    Root2 := tvSettings.Items.Add(nil, '共享设置');
+    AddSettingLeaf(Root2, '共享会话', SF_SHARE);
+    Root3 := tvSettings.Items.Add(nil, '系统信息');
+    AddSettingLeaf(Root3, '本机信息', SF_INFO);
+    AddSettingLeaf(Root3, '关于', SF_ABOUT);
     Root1.Expand(True);
     Root2.Expand(True);
+    Root3.Expand(True);
   finally
     tvSettings.Items.EndUpdate;
   end;
@@ -800,6 +808,16 @@ end;
 function TMainForm.TaskbarProgressPct: Integer;
 begin
   Result := FLastBarPct;
+end;
+
+function TMainForm.TaskbarProgressHrState: HRESULT;
+begin
+  Result := FLastBarHrState;
+end;
+
+function TMainForm.TaskbarProgressHrValue: HRESULT;
+begin
+  Result := FLastBarHrValue;
 end;
 
 procedure TMainForm.LoadToControls;
@@ -1348,21 +1366,21 @@ end;
    - 文本长的段（总进度、接收服务端口）不会因固定宽度被截断。 }
 procedure TMainForm.FitStatusPanels;
 const
-  MINW: array[0..6] of Integer = (140, 110, 110, 220, 96, 96, 130);
-  ORDER: array[0..6] of Integer = (1, 2, 4, 5, 6, 0, 3);
+  MINW: array[0..5] of Integer = (170, 110, 110, 220, 115, 115);
+  ORDER: array[0..5] of Integer = (1, 2, 4, 5, 0, 3);
 var
-  Need: array[0..6] of Integer;
+  Need: array[0..5] of Integer;
   I, K, Sum, ClientW, Extra, Deficit, Take, Cur: Integer;
 begin
-  if (sbMain = nil) or (sbMain.Panels.Count < 7) then Exit;
+  if (sbMain = nil) or (sbMain.Panels.Count < 6) then Exit;
   ClientW := sbMain.ClientWidth;
   if ClientW <= 0 then Exit;
 
-  for I := 0 to 6 do
+  for I := 0 to 5 do
     Need[I] := MeasureTextWidth(Self.Font, sbMain.Panels[I].Text) + 16;
 
   Sum := 0;
-  for I := 0 to 6 do Sum := Sum + Need[I];
+  for I := 0 to 5 do Sum := Sum + Need[I];
 
   if Sum < ClientW then
   begin
@@ -1370,14 +1388,14 @@ begin
     Extra := ClientW - Sum;
     Need[3] := Need[3] + Extra div 2;
     Extra := Extra - Extra div 2;
-    for I := 0 to 6 do
-      Need[I] := Need[I] + Extra div 7;
+    for I := 0 to 5 do
+      Need[I] := Need[I] + Extra div 6;
   end
   else if Sum > ClientW then
   begin
     // 先压速度/服务/网页等短段到最小，再压状态段，尽量保住总进度
     Deficit := Sum - ClientW;
-    for K := 0 to 6 do
+    for K := 0 to 5 do
     begin
       I := ORDER[K];
       if Deficit <= 0 then Break;
@@ -1389,7 +1407,7 @@ begin
     end;
   end;
 
-  for I := 0 to 6 do
+  for I := 0 to 5 do
   begin
     Cur := sbMain.Panels[I].Width;
     if Abs(Need[I] - Cur) > 4 then
@@ -1818,12 +1836,14 @@ begin
 end;
 
 procedure TMainForm.UpdateTaskbarProgress(AState, APct: Integer);
+var HrCreate, HrInit: HRESULT;
 begin
   if (FLastBarState = AState) and
      ((AState <> TBPF_NORMAL) or (FLastBarPct = APct)) then Exit;
   FLastBarState := AState;
   FLastBarPct := APct;
-  TaskbarProgress(Handle, AState, APct);
+  TaskbarProgressDiag(Handle, AState, APct,
+    HrCreate, HrInit, FLastBarHrState, FLastBarHrValue);
 end;
 
 procedure TMainForm.btnExitAppClick(Sender: TObject);
@@ -1874,7 +1894,6 @@ var
   ShareDoneBytes, ShareTotalBytes: Int64;
   ShareActive: Boolean;
   ShareSpd, SharePct: Double;
-  ShareTxt: string;
 begin
   RefreshSendTree;
   RefreshRecvList;
@@ -2125,41 +2144,35 @@ begin
   else
     UpdateTaskbarProgress(TBPF_NOPROGRESS, 0);
 
-  // 速度 / 总进度（V0.3：发送、接收速度分开显示，需求(10)）
+  { V0.12：状态栏 6 段共用，不再为共享单设 panel。
+    发送 / 接收（含远端共享下载）共享同一组状态、速度、总进度段；
+    任何模块有任务时，状态段、速度段、总进度段都实时更新。 }
   if (SendTaskRunning or AnySending) and (SendSpd > 0) then
     SendTxt := '发送：' + FormatSpeed(SendSpd)
   else
     SendTxt := '发送：-';
-  if (RecvActiveCount > 0) and (RecvSpd > 0) then
-    RecvTxt := '接收：' + FormatSpeed(RecvSpd)
+  if ((RecvActiveCount > 0) or ShareActive) and ((RecvSpd + ShareSpd) > 0) then
+    RecvTxt := '接收：' + FormatSpeed(RecvSpd + ShareSpd)
   else
     RecvTxt := '接收：-';
 
   if SendTaskRunning or AnySending then
     SPct := Format('发送总进度 %.1f%%（%s/%s）', [SendPct, FormatBytes(SendDone),
       FormatBytes(SendTotal)])
-  else if RecvActiveCount > 0 then
+  else if (RecvActiveCount > 0) or (RecvTotal > 0) then
     SPct := Format('接收总进度 %.1f%%（%s/%s）', [RecvPct, FormatBytes(RecvDone),
       FormatBytes(RecvTotal)])
-  else if RecvTotal > 0 then
-    SPct := Format('接收总进度 %.1f%%（%s/%s）', [RecvPct, FormatBytes(RecvDone),
-      FormatBytes(RecvTotal)])
-  else if SendTotal > 0 then
-    SPct := Format('发送总进度 %.1f%%（%s/%s）', [SendPct, FormatBytes(SendDone),
-      FormatBytes(SendTotal)])
   else if ShareActive and (ShareTotalBytes > 0) then
     SPct := Format('共享总进度 %.1f%%（%s/%s）', [SharePct,
       FormatBytes(ShareDoneBytes), FormatBytes(ShareTotalBytes)])
+  else if SendTotal > 0 then
+    SPct := Format('发送总进度 %.1f%%（%s/%s）', [SendPct, FormatBytes(SendDone),
+      FormatBytes(SendTotal)])
   else
     SPct := '总进度 -';
-  if ShareActive and (ShareSpd > 0) then
-    ShareTxt := '共享：' + FormatSpeed(ShareSpd)
-  else
-    ShareTxt := '共享：-';
   SetPanelText(sbMain.Panels[1], SendTxt);
   SetPanelText(sbMain.Panels[2], RecvTxt);
   SetPanelText(sbMain.Panels[3], SPct);
-  SetPanelText(sbMain.Panels[6], ShareTxt);
 
   Scanning := AddTaskStat(Added, Scanned, Cur);
   if SendTaskRunning then
@@ -2215,6 +2228,9 @@ begin
   end
   else if SendTaskRunning then
     S0 := '发送任务运行中...'
+  else if ShareActive then
+    S0 := Format('共享传输中：%s  %.1f%%（%s）', [
+      ExtractFileName(ShareFile), SharePct, FormatSpeed(ShareSpd)])
   else if RecvVerifying then
     S0 := Format('校验 SHA-256 %d%%', [RecvVerifyPct])
   else if RecvActiveCount > 0 then
@@ -2233,6 +2249,11 @@ begin
       IntToStr(StrToIntDef(FFrameNet.edtWebPort.Text, DEF_WEB_PORT)))
   else
     SetPanelText(sbMain.Panels[5], '网页端：关闭');
+  { V0.12：接收保存目录下方常驻显示重名策略与最近一次处理结果 }
+  Cur := '接收重名处理：同名同内容自动跳过并保留原文件；' +
+    '同名不同内容自动另存为「名称 (1).扩展名」，绝不覆盖。';
+  if GetRecvDupNotice <> '' then Cur := Cur + sLineBreak + GetRecvDupNotice;
+  if lblDupHint.Caption <> Cur then lblDupHint.Caption := Cur;
   FitStatusPanels; // 文本变化后按实际宽度分配，避免截断/大片空白
   ApplySendButtonsState;
 
@@ -3769,22 +3790,6 @@ begin
   HandleShareSession(AContext);
 end;
 
-procedure TMainForm.EmbedBrowseForm;
-begin
-  // 方案 B：浏览远端共享不再是独立窗口，而是嵌入「远端共享」页签的子窗体
-  // frmBrowse 已在设计期 DPR 中由 Application.CreateForm 创建（Visible=False）
-  if frmBrowse <> nil then
-    FBrowseForm := frmBrowse
-  else
-    FBrowseForm := TfrmBrowse(Application.FindComponent('frmBrowse'));
-  if FBrowseForm = nil then Exit;
-  FBrowseForm.BorderStyle := bsNone;
-  FBrowseForm.Parent := pnlShareBrowse;
-  FBrowseForm.Align := alClient;
-  FBrowseForm.OnShareDone := ShareDonePrompt;
-  FBrowseForm.Show;
-end;
-
 procedure TMainForm.miShareSettingsClick(Sender: TObject);
 begin
   // 原独立「共享设置」窗口已并入设置页的「共享会话」分支（树 + Frame）
@@ -3795,8 +3800,7 @@ end;
 procedure TMainForm.miBrowseShareClick(Sender: TObject);
 begin
   pgcMain.ActivePage := tsShare;
-  if FBrowseForm <> nil then
-    FBrowseForm.FocusHost;
+  FrameShareBrowse.FocusHost;
 end;
 
 

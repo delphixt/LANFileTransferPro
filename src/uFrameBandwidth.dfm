@@ -42,8 +42,8 @@ object FrameBandwidth: TFrameBandwidth
     object chkLimitSend: TW11CheckBox
       Left = 16
       Top = 28
-      Width = 120
-      Height = 17
+      Width = 160
+      Height = 22
       Hint = #38480#21046#21457#36865#36895#29575#12290
       Caption = #38480#21046#21457#36865#36895#24230
       TabOrder = 0
@@ -61,8 +61,8 @@ object FrameBandwidth: TFrameBandwidth
     object chkLimitRecv: TW11CheckBox
       Left = 16
       Top = 58
-      Width = 120
-      Height = 17
+      Width = 160
+      Height = 22
       Hint = #38480#21046#25509#25910#36895#29575#12290
       Caption = #38480#21046#25509#25910#36895#24230
       TabOrder = 2

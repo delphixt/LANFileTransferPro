@@ -1,11 +1,12 @@
-unit uBrowseForm;
+unit uFrameShareBrowse;
 
 { 方案 B：远端共享浏览与选择性接收窗体（V0.11，接收端主动连接共享方）
   权限由共享方授权：基础只读（浏览/下载），可选上传、覆盖、新建目录、删除。
-  顶部/树/底部三段面板均在 uBrowseForm.dfm 设计期创建，避免缩放时控件重叠；
+  顶部/树/底部三段面板均在 uFrameShareBrowse.dfm 设计期创建，避免缩放时控件重叠；
   底部同时显示「当前文件」与「总进度」两条进度条及右侧百分比；
   三态复选框使用 1 基 StateImages 映射（空框/对勾/横线），折叠不改变勾选状态；
   接收/上传支持停止按钮与共享端关闭/断连提示；仅「本地保存目录」为 TInlineEdit，其余输入控件统一 W11Components 风格。
+  默认不填写 127.0.0.1 环回地址，连接时要求填写共享方（对方电脑）局域网 IP；
   所有网络与文件操作在后台线程执行，通过 Synchronize 回到主线程刷新界面。 }
 
 interface
@@ -35,11 +36,11 @@ type
   end;
   TDownloadFileArray = array of TDownloadFile;
 
-  TfrmBrowse = class;
+  TFrameShareBrowse = class;
 
   TBrowseThread = class(TThread)
   private
-    FForm: TfrmBrowse;
+    FForm: TFrameShareBrowse;
     FWork: TBrowseWork;
     FHost: string;
     FPort: Integer;
@@ -73,7 +74,7 @@ type
   protected
     procedure Execute; override;
   public
-    constructor Create(AForm: TfrmBrowse; AWork: TBrowseWork;
+    constructor Create(AForm: TFrameShareBrowse; AWork: TBrowseWork;
       const AHost: string; APort: Integer; const APassword, APath,
       ASaveDir: string; AItems: TStringList = nil;
       const ALocalFile: string = ''; const ANewName: string = '');
@@ -84,14 +85,14 @@ type
     function StopRequested: Boolean;
   end;
 
-  TfrmBrowse = class(TForm)
+  TFrameShareBrowse = class(TFrame)
     pnlTop: TPanel;
     lblHost: TLabel;
     edtHost: TComboBox;
     lblPort: TLabel;
     edtPort: TW11TextBox;
     lblPass: TLabel;
-    edtPass: TW11PasswordBox;
+    edtPass: TEdit;
     btnConnect: TW11Button;
     lblSave: TLabel;
     edtSaveDir: TInlineEdit;
@@ -110,7 +111,7 @@ type
     btnMkdir: TW11Button;
     btnRename: TW11Button;
     btnDelete: TW11Button;
-    btnStop: TW11Button;
+    btnShareStop: TW11Button;
     btnDownload: TW11Button;
     btnDisconnect: TW11Button;
     ilChecks: TImageList;
@@ -130,8 +131,6 @@ type
     miSep2: TMenuItem;
     miDisconnect: TMenuItem;
     dlgUpload: TOpenDialog;
-    procedure FormCreate(Sender: TObject);
-    procedure FormDestroy(Sender: TObject);
     procedure btnConnectClick(Sender: TObject);
     procedure btnPickSaveClick(Sender: TObject);
     procedure btnDownloadClick(Sender: TObject);
@@ -141,7 +140,7 @@ type
     procedure btnMkdirClick(Sender: TObject);
     procedure btnRenameClick(Sender: TObject);
     procedure btnDeleteClick(Sender: TObject);
-    procedure btnStopClick(Sender: TObject);
+    procedure btnShareStopClick(Sender: TObject);
     procedure tvFilesDblClick(Sender: TObject);
     procedure tvFilesDeletion(Sender: TObject; Node: TTreeNode);
     procedure tvFilesClick(Sender: TObject);
@@ -192,6 +191,8 @@ type
     function CheckSaveDir(out ASaveDir: string): Boolean;
     function ValidEntryName(const AName: string): Boolean;
   public
+    procedure InitFrame;
+    procedure CleanupFrame;
     procedure StartBrowse(const AHost: string; APort: Integer;
       const APassword: string);
     procedure FocusHost;
@@ -209,7 +210,7 @@ type
   end;
 
 var
-  frmBrowse: TfrmBrowse;
+  frmBrowse: TFrameShareBrowse;
 
 implementation
 
@@ -290,7 +291,7 @@ end;
 
 { ---------------- TBrowseThread ---------------- }
 
-constructor TBrowseThread.Create(AForm: TfrmBrowse; AWork: TBrowseWork;
+constructor TBrowseThread.Create(AForm: TFrameShareBrowse; AWork: TBrowseWork;
   const AHost: string; APort: Integer; const APassword, APath,
   ASaveDir: string; AItems: TStringList; const ALocalFile: string;
   const ANewName: string);
@@ -386,13 +387,16 @@ begin
   if FSpeedTick = 0 then
   begin
     FSpeedTick := NowTick;
-    FSpeedBytes := FGrandDone;
+    FSpeedBytes := FBaseDone;
   end
   else
   begin
     Dt := NowTick - FSpeedTick;
-    if Dt >= 250 then
+    { V0.12：小文件在 250ms 内完成时也必须上报一次实测速度，
+      否则状态栏「接收：」段会一直显示 "-"。 }
+    if (Dt >= 250) or (FDone >= FTotal) then
     begin
+      if Dt < 1 then Dt := 1;
       FSpeedBps := (FGrandDone - FSpeedBytes) * 1000.0 / Dt;
       FSpeedBytes := FGrandDone;
       FSpeedTick := NowTick;
@@ -405,13 +409,16 @@ begin
   begin
     FLastSyncTick := NowTick;
     SetShareProgress(FCurFile, FGrandDone, FGrandTotal, True);
-    if (NowTick - FLogTick >= 1000) or (FDone >= FTotal) then
+    if (NowTick - FLogTick >= 250) or (FDone >= FTotal) then
     begin
       FLogTick := NowTick;
       LogSimple('SHAREP', '传输中',
-        Format('共享文件=%s 当前 %s/%s 总进度 %s/%s 速度=%s 接收限速=%dKB/s 发送限速=%dKB/s 分块=%dKB 重试=%d 加密=AES-256-GCM',
-          [FCurFile, FormatBytes(FDone), FormatBytes(FTotal),
+        Format('共享文件=%s 文件 %d/%d 当前 %s/%s(%.1f%%) 总进度 %s/%s(%.1f%%) 速度=%s 接收限速=%dKB/s 发送限速=%dKB/s 分块=%dKB 重试=%d 认证=SHA-256 加密=AES-256-GCM',
+          [FCurFile, FCurIndex + 1, FFileCount,
+           FormatBytes(FDone), FormatBytes(FTotal),
+           FDone * 100.0 / MaxI64(1, FTotal),
            FormatBytes(FGrandDone), FormatBytes(FGrandTotal),
+           FGrandDone * 100.0 / MaxI64(1, FGrandTotal),
            FormatSpeed(FSpeedBps), GSettings.RecvLimitKB, GSettings.SendLimitKB,
            GSettings.ChunkSize div 1024, GSettings.RetryCount]));
     end;
@@ -591,9 +598,9 @@ begin
   Synchronize(SyncFinish);
 end;
 
-{ ---------------- TfrmBrowse ---------------- }
+{ ---------------- TFrameShareBrowse ---------------- }
 
-procedure TfrmBrowse.DoShareDone(const AMsg: string; AKind: TShareNoticeKind);
+procedure TFrameShareBrowse.DoShareDone(const AMsg: string; AKind: TShareNoticeKind);
 begin
   if Assigned(FOnShareDone) then
     FOnShareDone(AMsg, AKind)
@@ -601,8 +608,9 @@ begin
     CnMessageDlg(AMsg, mtInformation, [mbOK], 0);
 end;
 
-procedure TfrmBrowse.FormCreate(Sender: TObject);
+procedure TFrameShareBrowse.InitFrame;
 begin
+  
   edtPort.Text := IntToStr(DEF_SHARE_PORT);
   edtSaveDir.Text := GSettings.SaveDir;
   FBusy := False;
@@ -613,20 +621,21 @@ begin
   FCanStop := False;
   FActiveWork := bwConnectRoot;
   // 图像列表组件 ilChecks 已在设计期 DFM 创建，这里仅填充 1 基映射的四张复选位图。
-  AddCheckImages(ilChecks);
+  AddCheckImages(ilChecks); 
   tvFiles.StateImages := ilChecks;
   pbFileProgress.Max := 1000;
   pbFileProgress.Position := 0;
   lblFilePct.Caption := '0.0%';
   pbProgress.Max := 1000;
   ResetBars;
-  btnStop.Enabled := False;
+  btnShareStop.Enabled := False;
   FillHostCombo;
   ApplyPermButtons;
-  lblStatus.Caption := '请输入共享方地址与口令，点击「连接并浏览」查看目录。';
+  FillHostCombo; 
+  lblStatus.Caption := '请输入共享方（对方电脑）的局域网 IP 与访问口令，点击「连接并浏览」。'; 
 end;
 
-procedure TfrmBrowse.ResetBars;
+procedure TFrameShareBrowse.ResetBars;
 begin
   pbFileProgress.Position := 0;
   lblFilePct.Caption := '0.0%';
@@ -634,7 +643,7 @@ begin
   lblProgressPct.Caption := '0.0%';
 end;
 
-procedure TfrmBrowse.FormDestroy(Sender: TObject);
+procedure TFrameShareBrowse.CleanupFrame;
 begin
   // 主线程不能 WaitFor 工作线程：工作线程可能正阻塞在 Synchronize 等主线程，
   // 双方互等会死锁。只解除关联并请求取消，由线程自行释放；
@@ -648,11 +657,11 @@ begin
   end;
 end;
 
-procedure TfrmBrowse.FillHostCombo;
+procedure TFrameShareBrowse.FillHostCombo;
 var
   SL: TStringList;
   I: Integer;
-  Cur: string;
+  Cur, Host: string;
 begin
   Cur := Trim(edtHost.Text);
   SL := TStringList.Create;
@@ -664,21 +673,27 @@ begin
     try
       edtHost.Items.Clear;
       for I := 0 to SL.Count - 1 do
-        if Trim(SL[I]) <> '' then
-          edtHost.Items.Add(Trim(SL[I]));
+      begin
+        Host := Trim(SL[I]);
+        if (Host <> '') and (not SameText(Host, '127.0.0.1')) and
+           (not SameText(Host, 'localhost')) then
+          edtHost.Items.Add(Host);
+      end;
     finally
       edtHost.Items.EndUpdate;
     end;
-    if Cur <> '' then
+    if (Cur <> '') and (not SameText(Cur, '127.0.0.1')) then
       edtHost.Text := Cur
     else if edtHost.Items.Count > 0 then
-      edtHost.Text := edtHost.Items[0];
+      edtHost.Text := edtHost.Items[0]
+    else
+      edtHost.Text := '';
   finally
     SL.Free;
   end;
 end;
 
-procedure TfrmBrowse.SaveHost(const AHost: string);
+procedure TFrameShareBrowse.SaveHost(const AHost: string);
 begin
   AddHostHistory(AHost);
   SaveSettings;
@@ -686,7 +701,7 @@ begin
   edtHost.Text := AHost;
 end;
 
-procedure TfrmBrowse.ApplyPermButtons;
+procedure TFrameShareBrowse.ApplyPermButtons;
 begin
   btnRefresh.Enabled := (not FBusy) and FConnected;
   btnDownload.Enabled := (not FBusy) and FConnected and
@@ -701,7 +716,7 @@ begin
     ((FPerms and SHARE_PERM_DELETE) <> 0);
 end;
 
-procedure TfrmBrowse.SetBusy(AValue: Boolean);
+procedure TFrameShareBrowse.SetBusy(AValue: Boolean);
 begin
   FBusy := AValue;
   btnConnect.Enabled := not AValue;
@@ -712,26 +727,26 @@ begin
   tvFiles.Enabled := not AValue;
   edtSaveDir.Enabled := not AValue;
   btnPickSave.Enabled := not AValue;
-  btnStop.Enabled := AValue and FCanStop;
+  btnShareStop.Enabled := AValue and FCanStop;
   ApplyPermButtons;
 end;
 
-procedure TfrmBrowse.StartBrowse(const AHost: string; APort: Integer;
+procedure TFrameShareBrowse.StartBrowse(const AHost: string; APort: Integer;
   const APassword: string);
 begin
   edtHost.Text := AHost;
   edtPort.Text := IntToStr(APort);
-  edtPass.Password := APassword;
+  edtPass.Text := APassword;
   btnConnectClick(nil);
 end;
 
-procedure TfrmBrowse.StartRootList;
+procedure TFrameShareBrowse.StartRootList;
 var
   Host, Pass: string;
   Port: Integer;
 begin
   Host := Trim(edtHost.Text);
-  Pass := edtPass.Password;
+  Pass := edtPass.Text;
   Port := StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT);
   FActiveWork := bwConnectRoot;
   FCanStop := False;
@@ -741,18 +756,26 @@ begin
   FThread.Resume;
 end;
 
-procedure TfrmBrowse.btnConnectClick(Sender: TObject);
+procedure TFrameShareBrowse.btnConnectClick(Sender: TObject);
 var
   Host, Pass: string;
   Port: Integer;
 begin
   if FBusy then Exit;
   Host := Trim(edtHost.Text);
-  Pass := edtPass.Password;
+  Pass := edtPass.Text;
   Port := StrToIntDef(Trim(edtPort.Text), -1);
   if (Host = '') or (Port < 1) or (Port > 65535) then
   begin
-    CnMessageDlg('请输入有效的共享方 IP 与端口。', mtWarning, [mbOK], 0);
+    CnMessageDlg('请输入共享方（对方电脑）的局域网 IP 与端口，不能留空。', mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  if SameText(Host, '127.0.0.1') or SameText(Host, 'localhost') or
+     SameText(Host, '127.0.0.2') then
+  begin
+    CnMessageDlg('127.0.0.1 / localhost 只指向本机，不能用于连接对方电脑的共享。' +
+      sLineBreak + '请输入共享方（对方电脑）在同一局域网内的 IP，例如 192.168.1.23。',
+      mtWarning, [mbOK], 0);
     Exit;
   end;
   if Pass = '' then
@@ -773,7 +796,7 @@ begin
   FThread.Resume;
 end;
 
-procedure TfrmBrowse.btnRefreshClick(Sender: TObject);
+procedure TFrameShareBrowse.btnRefreshClick(Sender: TObject);
 begin
   if FBusy then Exit;
   if not FConnected then
@@ -785,7 +808,7 @@ begin
   StartRootList;
 end;
 
-procedure TfrmBrowse.btnPickSaveClick(Sender: TObject);
+procedure TFrameShareBrowse.btnPickSaveClick(Sender: TObject);
 var
   Dir: string;
 begin
@@ -794,7 +817,7 @@ begin
     edtSaveDir.Text := Dir;
 end;
 
-function TfrmBrowse.CurrentDirNode: TTreeNode;
+function TFrameShareBrowse.CurrentDirNode: TTreeNode;
 var
   Node: TTreeNode;
   D: PNodeData;
@@ -815,7 +838,7 @@ begin
     Result := tvFiles.Items.GetFirstNode;
 end;
 
-procedure TfrmBrowse.LoadDirNode(ANode: TTreeNode);
+procedure TFrameShareBrowse.LoadDirNode(ANode: TTreeNode);
 var
   D: PNodeData;
 begin
@@ -828,11 +851,11 @@ begin
   SetBusy(True);
   lblStatus.Caption := '正在读取目录: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwListDir, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password, D^.RelPath, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, D^.RelPath, '');
   FThread.Resume;
 end;
 
-procedure TfrmBrowse.tvFilesExpanding(Sender: TObject; Node: TTreeNode;
+procedure TFrameShareBrowse.tvFilesExpanding(Sender: TObject; Node: TTreeNode;
   var AllowExpansion: Boolean);
 var
   D: PNodeData;
@@ -844,7 +867,7 @@ begin
   LoadDirNode(Node);
 end;
 
-procedure TfrmBrowse.tvFilesDblClick(Sender: TObject);
+procedure TFrameShareBrowse.tvFilesDblClick(Sender: TObject);
 var
   Node: TTreeNode;
   D: PNodeData;
@@ -860,7 +883,7 @@ begin
     Node.Expanded := not Node.Expanded;
 end;
 
-procedure TfrmBrowse.tvFilesDeletion(Sender: TObject; Node: TTreeNode);
+procedure TFrameShareBrowse.tvFilesDeletion(Sender: TObject; Node: TTreeNode);
 begin
   if Node.Data <> nil then
   begin
@@ -869,7 +892,7 @@ begin
   end;
 end;
 
-procedure TfrmBrowse.OnWorkProgress(const AFile: string; ADone, ATotal,
+procedure TFrameShareBrowse.OnWorkProgress(const AFile: string; ADone, ATotal,
   AGrandDone, AGrandTotal: Int64; AFileIndex, AFileCount: Integer;
   ASpeedBps: Double);
 var
@@ -920,7 +943,7 @@ begin
        FormatSpeed(ASpeedBps), FormatBytes(AGrandDone), FormatBytes(AGrandTotal), LimitTxt]);
 end;
 
-procedure TfrmBrowse.ApplyEntries(AParent: TTreeNode;
+procedure TFrameShareBrowse.ApplyEntries(AParent: TTreeNode;
   const AEntries: TShareEntryArray);
 var
   I: Integer;
@@ -959,7 +982,7 @@ begin
   end;
 end;
 
-procedure TfrmBrowse.OnWorkFinish(AWork: TBrowseWork;
+procedure TFrameShareBrowse.OnWorkFinish(AWork: TBrowseWork;
   const ARootName, APath: string; const AEntries: TShareEntryArray;
   const AErr: string; APerms: Integer; ACancelled, AConnLost: Boolean);
 var
@@ -972,7 +995,7 @@ begin
   if APerms > 0 then FPerms := APerms;
   SetBusy(False);
   FCanStop := False;
-  btnStop.Enabled := False;
+  btnShareStop.Enabled := False;
   SetShareSpeedBps(0);
   SetShareProgress('', 0, 0, False);
   if ACancelled then
@@ -1086,7 +1109,7 @@ begin
   end;
 end;
 
-procedure TfrmBrowse.CollectChecked(ANode: TTreeNode; AItems: TStringList);
+procedure TFrameShareBrowse.CollectChecked(ANode: TTreeNode; AItems: TStringList);
 var
   Child: TTreeNode;
   D: PNodeData;
@@ -1120,12 +1143,12 @@ begin
   end;
 end;
 
-procedure TfrmBrowse.GetCheckedItems(AItems: TStringList);
+procedure TFrameShareBrowse.GetCheckedItems(AItems: TStringList);
 begin
   CollectChecked(tvFiles.Items.GetFirstNode, AItems);
 end;
 
-procedure TfrmBrowse.ShowWorkProgress(const AFile: string; ADone, ATotal,
+procedure TFrameShareBrowse.ShowWorkProgress(const AFile: string; ADone, ATotal,
   AGrandDone, AGrandTotal: Int64; AFileIndex, AFileCount: Integer;
   ASpeedBps: Double);
 begin
@@ -1133,7 +1156,7 @@ begin
     AFileIndex, AFileCount, ASpeedBps);
 end;
 
-procedure TfrmBrowse.btnDownloadClick(Sender: TObject);
+procedure TFrameShareBrowse.btnDownloadClick(Sender: TObject);
 var
   Items: TStringList;
   SaveDir: string;
@@ -1161,7 +1184,7 @@ begin
   StartDownload(Items, SaveDir);
 end;
 
-procedure TfrmBrowse.btnUploadClick(Sender: TObject);
+procedure TFrameShareBrowse.btnUploadClick(Sender: TObject);
 var
   DirNode: TTreeNode;
   D: PNodeData;
@@ -1193,7 +1216,7 @@ begin
     ResetBars;
     lblStatus.Caption := '正在上传: ' + ExtractFileName(LocalFile);
     FThread := TBrowseThread.Create(Self, bwUpload, Trim(edtHost.Text),
-      StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password,
+      StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
       Rel, '', nil, LocalFile);
     FThread.Resume;
   except
@@ -1206,15 +1229,15 @@ begin
   end;
 end;
 
-procedure TfrmBrowse.btnStopClick(Sender: TObject);
+procedure TFrameShareBrowse.btnShareStopClick(Sender: TObject);
 begin
   if (not FBusy) or (FThread = nil) then Exit;
   FThread.RequestStop;
-  btnStop.Enabled := False;
+  btnShareStop.Enabled := False;
   lblStatus.Caption := '正在停止接收，请稍候（当前分块完成后结束并清理未完成文件）...';
 end;
 
-procedure TfrmBrowse.btnMkdirClick(Sender: TObject);
+procedure TFrameShareBrowse.btnMkdirClick(Sender: TObject);
 var
   Name, Rel: string;
   DirNode: TTreeNode;
@@ -1250,11 +1273,11 @@ begin
   ResetBars;
   lblStatus.Caption := '正在新建文件夹: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwMkdir, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password, Rel, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
   FThread.Resume;
 end;
 
-procedure TfrmBrowse.btnDeleteClick(Sender: TObject);
+procedure TFrameShareBrowse.btnDeleteClick(Sender: TObject);
 var
   Node: TTreeNode;
 begin
@@ -1269,7 +1292,7 @@ begin
   DeleteNode(Node);
 end;
 
-procedure TfrmBrowse.btnRenameClick(Sender: TObject);
+procedure TFrameShareBrowse.btnRenameClick(Sender: TObject);
 var
   Node: TTreeNode;
 begin
@@ -1286,7 +1309,7 @@ end;
 
 { ---------------- 复选框：父子联动 / 全选 / 全不选 ---------------- }
 
-procedure TfrmBrowse.SetSubtreeState(ANode: TTreeNode; AState: Integer);
+procedure TFrameShareBrowse.SetSubtreeState(ANode: TTreeNode; AState: Integer);
 var
   Child: TTreeNode;
 begin
@@ -1300,7 +1323,7 @@ begin
   end;
 end;
 
-procedure TfrmBrowse.UpdateAncestors(ANode: TTreeNode);
+procedure TFrameShareBrowse.UpdateAncestors(ANode: TTreeNode);
 var
   Child: TTreeNode;
   AnyChild, AllChecked, AnyChecked: Boolean;
@@ -1337,7 +1360,7 @@ begin
   end;
 end;
 
-procedure TfrmBrowse.SetNodeChecked(ANode: TTreeNode; ACheck: Boolean);
+procedure TFrameShareBrowse.SetNodeChecked(ANode: TTreeNode; ACheck: Boolean);
 var
   St: Integer;
 begin
@@ -1347,7 +1370,7 @@ begin
   UpdateAncestors(ANode.Parent);
 end;
 
-procedure TfrmBrowse.SelectAllNodes(ACheck: Boolean);
+procedure TFrameShareBrowse.SelectAllNodes(ACheck: Boolean);
 var
   Root: TTreeNode;
 begin
@@ -1356,7 +1379,7 @@ begin
   SetNodeChecked(Root, ACheck);
 end;
 
-procedure TfrmBrowse.tvFilesClick(Sender: TObject);
+procedure TFrameShareBrowse.tvFilesClick(Sender: TObject);
 var
   Node: TTreeNode;
   D: PNodeData;
@@ -1377,7 +1400,7 @@ begin
   SetNodeChecked(Node, Node.StateIndex <> IDX_CHECKED);
 end;
 
-procedure TfrmBrowse.tvFilesMouseDown(Sender: TObject; Button: TMouseButton;
+procedure TFrameShareBrowse.tvFilesMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
   Node: TTreeNode;
@@ -1391,7 +1414,7 @@ end;
 
 { ---------------- 右键菜单 ---------------- }
 
-procedure TfrmBrowse.PopupMenuPopup(Sender: TObject);
+procedure TFrameShareBrowse.PopupMenuPopup(Sender: TObject);
 var
   Node: TTreeNode;
   D: PNodeData;
@@ -1427,54 +1450,54 @@ begin
   miDisconnect.Enabled := (not FBusy) and FConnected;
 end;
 
-procedure TfrmBrowse.miReceiveClick(Sender: TObject);
+procedure TFrameShareBrowse.miReceiveClick(Sender: TObject);
 begin
   ReceiveNode(tvFiles.Selected);
 end;
 
-procedure TfrmBrowse.miDownloadCheckedClick(Sender: TObject);
+procedure TFrameShareBrowse.miDownloadCheckedClick(Sender: TObject);
 begin
   btnDownloadClick(nil);
 end;
 
-procedure TfrmBrowse.miUploadClick(Sender: TObject);
+procedure TFrameShareBrowse.miUploadClick(Sender: TObject);
 begin
   btnUploadClick(nil);
 end;
 
-procedure TfrmBrowse.miMkdirClick(Sender: TObject);
+procedure TFrameShareBrowse.miMkdirClick(Sender: TObject);
 begin
   btnMkdirClick(nil);
 end;
 
-procedure TfrmBrowse.miRenameClick(Sender: TObject);
+procedure TFrameShareBrowse.miRenameClick(Sender: TObject);
 begin
   RenameNode(tvFiles.Selected);
 end;
 
-procedure TfrmBrowse.miDeleteClick(Sender: TObject);
+procedure TFrameShareBrowse.miDeleteClick(Sender: TObject);
 begin
   DeleteNode(tvFiles.Selected);
 end;
 
-procedure TfrmBrowse.miRefreshClick(Sender: TObject);
+procedure TFrameShareBrowse.miRefreshClick(Sender: TObject);
 begin
   btnRefreshClick(nil);
 end;
 
-procedure TfrmBrowse.miSelectAllClick(Sender: TObject);
+procedure TFrameShareBrowse.miSelectAllClick(Sender: TObject);
 begin
   if FBusy then Exit;
   SelectAllNodes(True);
 end;
 
-procedure TfrmBrowse.miUnselectAllClick(Sender: TObject);
+procedure TFrameShareBrowse.miUnselectAllClick(Sender: TObject);
 begin
   if FBusy then Exit;
   SelectAllNodes(False);
 end;
 
-procedure TfrmBrowse.miExpandAllClick(Sender: TObject);
+procedure TFrameShareBrowse.miExpandAllClick(Sender: TObject);
 var
   Root: TTreeNode;
 begin
@@ -1484,7 +1507,7 @@ begin
     Root.Expand(True);
 end;
 
-procedure TfrmBrowse.miCollapseAllClick(Sender: TObject);
+procedure TFrameShareBrowse.miCollapseAllClick(Sender: TObject);
 var
   Root: TTreeNode;
 begin
@@ -1494,14 +1517,14 @@ begin
     Root.Collapse(True);
 end;
 
-procedure TfrmBrowse.miDisconnectClick(Sender: TObject);
+procedure TFrameShareBrowse.miDisconnectClick(Sender: TObject);
 begin
   btnDisconnectClick(nil);
 end;
 
 { ---------------- 接收 / 重命名 / 删除 --------------- }
 
-function TfrmBrowse.CheckSaveDir(out ASaveDir: string): Boolean;
+function TFrameShareBrowse.CheckSaveDir(out ASaveDir: string): Boolean;
 var
   Dir: string;
 begin
@@ -1523,7 +1546,7 @@ begin
   Result := True;
 end;
 
-procedure TfrmBrowse.StartDownload(AItems: TStringList; const ASaveDir: string);
+procedure TFrameShareBrowse.StartDownload(AItems: TStringList; const ASaveDir: string);
 begin
   FActiveWork := bwDownload;
   FCanStop := True;
@@ -1531,12 +1554,12 @@ begin
   ResetBars;
   lblStatus.Caption := Format('准备接收 %d 项...', [AItems.Count]);
   FThread := TBrowseThread.Create(Self, bwDownload, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password,
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
     '', ASaveDir, AItems);
   FThread.Resume;
 end;
 
-procedure TfrmBrowse.ReceiveNode(ANode: TTreeNode);
+procedure TFrameShareBrowse.ReceiveNode(ANode: TTreeNode);
 var
   D: PNodeData;
   Items: TStringList;
@@ -1585,7 +1608,7 @@ begin
   Items := nil; // 所有权已交给后台线程
 end;
 
-function TfrmBrowse.ValidEntryName(const AName: string): Boolean;
+function TFrameShareBrowse.ValidEntryName(const AName: string): Boolean;
 var
   I: Integer;
   Base: string;
@@ -1605,7 +1628,7 @@ begin
   Result := True;
 end;
 
-procedure TfrmBrowse.RenameNode(ANode: TTreeNode);
+procedure TFrameShareBrowse.RenameNode(ANode: TTreeNode);
 var
   D: PNodeData;
   CurName, NewName: string;
@@ -1645,12 +1668,12 @@ begin
   ResetBars;
   lblStatus.Caption := '正在重命名: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwRename, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password,
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
     D^.RelPath, '', nil, '', NewName);
   FThread.Resume;
 end;
 
-procedure TfrmBrowse.DeleteNode(ANode: TTreeNode);
+procedure TFrameShareBrowse.DeleteNode(ANode: TTreeNode);
 var
   D: PNodeData;
   Msg, Rel: string;
@@ -1686,16 +1709,16 @@ begin
   ResetBars;
   lblStatus.Caption := '正在删除: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwDelete, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password, Rel, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
   FThread.Resume;
 end;
 
-procedure TfrmBrowse.FocusHost;
+procedure TFrameShareBrowse.FocusHost;
 begin
   if edtHost.CanFocus then edtHost.SetFocus;
 end;
 
-procedure TfrmBrowse.btnDisconnectClick(Sender: TObject);
+procedure TFrameShareBrowse.btnDisconnectClick(Sender: TObject);
 begin
   // 本页签为嵌入式页面，不再作为独立窗口关闭；按钮改为断开当前浏览状态。
   if FBusy then Exit;
@@ -1705,6 +1728,7 @@ begin
   ResetBars;
   SetShareSpeedBps(0);
   ApplyPermButtons;
+  FillHostCombo;
   lblStatus.Caption := '已断开与共享方的浏览会话。';
 end;
 

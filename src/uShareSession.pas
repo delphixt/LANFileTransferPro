@@ -584,7 +584,7 @@ var
   FS: TFileStream;
   Hdr: TJSONObject;
   ChunkSize, Chunks: Integer;
-  T0: DWORD;
+  T0, LastLogTick: DWORD;
   RootIdx: Integer;
   SubRel: string;
 begin
@@ -621,6 +621,7 @@ begin
   Chunks := 0;
   Sent := 0;
   T0 := GetTickCount;
+  LastLogTick := T0;
   try
     Key := TAesGcmKey.CreateFromPassword(APassword, ASalt);
     FS := TFileStream.Create(Full, fmOpenRead or fmShareDenyWrite);
@@ -678,6 +679,15 @@ begin
       end;
       Inc(Sent, PlainLen);
       Inc(Chunks);
+      if (GetTickCount - LastLogTick >= 250) or (Sent >= FileSize) then
+      begin
+        LastLogTick := GetTickCount;
+        ShareLog('RETRP', '发送中', Rel, Sent, Sha,
+          Format('客户端=%s 块=%d 偏移=%d 本块=%d 已发/总量=%s/%s 进度=%.1f%% 加密=AES-256-GCM',
+            [APeer, Chunks, FS.Position - PlainLen, PlainLen,
+             FormatBytes(Sent), FormatBytes(FileSize),
+             Sent * 100.0 / MaxI64(1, FileSize)]));
+      end;
     end;
 
     Hdr := JsonNew;
@@ -721,7 +731,7 @@ var
   Hdr, J: TJSONObject;
   Frame: TRecvFrame;
   ChunkSize, Chunks: Integer;
-  T0: DWORD;
+  T0, LastLogTick: DWORD;
   Overwritten: Boolean;
   RootIdx: Integer;
   SubRel: string;
@@ -737,6 +747,7 @@ begin
   Chunks := 0;
   Overwritten := False;
   T0 := GetTickCount;
+  LastLogTick := T0;
   try
     try
       Rel := JsonStr(AReq, 'path');
@@ -855,6 +866,14 @@ begin
             if PlainLen > 0 then FS.WriteBuffer(Plain[0], Integer(PlainLen));
             Inc(Done, PlainLen);
             Inc(Chunks);
+            if (GetTickCount - LastLogTick >= 250) or (Done >= Size) then
+            begin
+              LastLogTick := GetTickCount;
+              ShareLog('STORP', '接收中', Rel, Done, Sha,
+                Format('客户端=%s 块=%d 偏移=%d 本块=%d 已收/总量=%s/%s 进度=%.1f%% 加密=AES-256-GCM 逐块认证=通过',
+                  [APeer, Chunks, Offset, PlainLen, FormatBytes(Done),
+                   FormatBytes(Size), Done * 100.0 / MaxI64(1, Size)]));
+            end;
             SetLength(Plain, 0);
             if Done > Size then raise Exception.Create('Size exceeded');
           end

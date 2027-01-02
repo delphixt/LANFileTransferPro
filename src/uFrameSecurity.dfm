@@ -34,29 +34,29 @@ object FrameSecurity: TFrameSecurity
     object chkCryptoDefault: TW11CheckBox
       Left = 16
       Top = 28
-      Width = 220
-      Height = 17
+      Width = 240
+      Height = 22
       Hint = #40664#35748#21551#29992#21152#23494#20256#36755#12290
       Caption = #40664#35748#21551#29992#21152#23494#20256#36755
       TabOrder = 0
       OnClick = chkCryptoDefaultClick
     end
-    object edtPasswordDefault: TW11PasswordBox
+    object edtPasswordDefault: TEdit
       Left = 132
       Top = 52
       Width = 545
       Height = 25
       Hint = #40664#35748#21152#23494#23494#30721#65307#20004#31471#38656#19968#33268#12290
       TabOrder = 1
-    end
-    object edtPasswordPlain: TW11TextBox
-      Left = 132
-      Top = 52
-      Width = 545
-      Height = 25
-      Visible = False
-      Hint = #40664#35748#21152#23494#23494#30721#65307#20004#31471#38656#19968#33268#12290
-      TabOrder = 1
+      BorderStyle = bsSingle
+      Color = clWindow
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+      PasswordChar = '*'
     end
     object lblPasswordUsage: TLabel
       Left = 16

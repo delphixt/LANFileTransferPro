@@ -255,7 +255,7 @@ object FrmMain: TMainForm
       Caption = #25509#25910#31471
       object splRecv: TSplitter
         Left = 0
-        Top = 316
+        Top = 336
         Width = 992
         Height = 6
         Cursor = crVSplit
@@ -266,13 +266,13 @@ object FrmMain: TMainForm
         Left = 0
         Top = 0
         Width = 992
-        Height = 100
+        Height = 120
         Hint = #25509#25910#26381#21153#19982#20445#23384#20301#32622#35774#32622#21306#12290
         Align = alTop
         BevelOuter = bvNone
         TabOrder = 0
         object lblSaveDir: TLabel
-          Left = 140
+          Left = 180
           Top = 12
           Width = 84
           Height = 17
@@ -280,7 +280,7 @@ object FrmMain: TMainForm
           Caption = #25509#25910#20445#23384#30446#24405#65306
         end
         object lblWebInfo: TLabel
-          Left = 160
+          Left = 212
           Top = 46
           Width = 72
           Height = 17
@@ -290,8 +290,8 @@ object FrmMain: TMainForm
         object chkEnableRecv: TW11CheckBox
           Left = 12
           Top = 10
-          Width = 110
-          Height = 17
+          Width = 160
+          Height = 22
           Hint = #24320#21551'/'#20851#38381#20869#32622' TCP '#25509#25910#26381#21153#65307#21457#36865#19982#25509#25910#21487#21516#26102#36827#34892#12290
           Checked = True
           Caption = #21551#29992#25509#25910#26381#21153
@@ -311,8 +311,8 @@ object FrmMain: TMainForm
         object chkEnableWeb: TW11CheckBox
           Left = 12
           Top = 44
-          Width = 140
-          Height = 17
+          Width = 190
+          Height = 22
           Hint = #24320#21551'/'#20851#38381#27983#35272#22120#32593#39029#19978#20256'/'#19979#36733#26381#21153#12290
           Caption = #21551#29992#32593#39029#31471#65288#27983#35272#22120#65289
           TabOrder = 3
@@ -340,10 +340,19 @@ object FrmMain: TMainForm
           Font.Style = [fsBold]
           ParentFont = False
         end
+        object lblDupHint: TLabel
+          Left = 12
+          Top = 90
+          Width = 968
+          Height = 28
+          AutoSize = False
+          Caption = #25509#25910#37325#21517#22788#29702#65306#21516#21517#21516#20869#23481#33258#21160#36339#36807#21040#36755#24186#20445#30041#21407#25991#20214#65307#21516#21517#19981#21516#20869#23481#33258#21160#21478#23384#20026#12200#21517#31216#32#40#49#41#46#25193#23637#21517#12201#65292#32477#19981#35206#30422#12290
+          WordWrap = True
+        end
         object inlndtSaveDir: TInlineEdit
-          Left = 232
+          Left = 272
           Top = 8
-          Width = 496
+          Width = 456
           Height = 24
           Hint = #25509#25910#25991#20214#20445#23384#26681#30446#24405#65307#30456#23545#36335#24452#20250#20445#30041#21457#36865#31471#30446#24405#32467#26500#12290
           TabOrder = 6
@@ -353,9 +362,9 @@ object FrmMain: TMainForm
       end
       object lvRecv: TListView
         Left = 0
-        Top = 100
+        Top = 120
         Width = 992
-        Height = 216
+        Height = 196
         Hint = #25509#25910#20250#35805#21015#34920#65307#29366#24577#21015#26174#31034#25509#25910#20013'/'#26657#39564#20013#30334#20998#27604'/'#24050#20013#26029'/'#23436#25104#12290
         Align = alTop
         Columns = <
@@ -431,13 +440,14 @@ object FrmMain: TMainForm
     object tsShare: TTabSheet
       Hint = #36828#31471#20849#20139#65306#25509#25910#31471#36830#25509#20849#20139#26041#21518#27983#35272#30446#24405#12289#21246#36873#24182#25509#25910#25991#20214#65288#19978#20256'/'#26032#24314'/'#21024#38500#25353#20849#20139#26041#25480#26435#65289#65292#20250#35805#27963#21160#35814#32454#35760#24405#22312#36816#34892#26085#24535#12290
       Caption = #36828#31471#20849#20139
-      object pnlShareBrowse: TPanel
+      object FrameShareBrowse: TFrameShareBrowse
         Left = 0
         Top = 0
         Width = 992
         Height = 598
         Align = alClient
-        BevelOuter = bvNone
+        Color = clBtnFace
+        ParentColor = False
         TabOrder = 0
       end
     end
@@ -719,25 +729,22 @@ object FrmMain: TMainForm
     ShowHint = True
     Panels = <
       item
-        Width = 170
-      end
-      item
-        Width = 150
+        Width = 210
       end
       item
         Width = 140
       end
       item
-        Width = 250
+        Width = 140
+      end
+      item
+        Width = 280
       end
       item
         Width = 135
       end
       item
         Width = 135
-      end
-      item
-        Width = 150
       end>
   end
   object mmMain: TMainMenu

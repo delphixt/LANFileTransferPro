@@ -11,12 +11,12 @@ interface
 
 uses
   SysUtils, Classes, Contnrs, SyncObjs, IniFiles,
-  uD7Compat;
+  uD7Compat, uProtocol;
 
 const
   { 版本与协议常量 }
   APP_NAME       = '网驿 . 局域网高速加密传输工具';
-  APP_VERSION    = 'V0.11';
+  APP_VERSION    = 'V0.12';
   PROTO_VERSION  = '1.0';
   DEF_TCP_PORT   = 7878;   // 原生 TCP 协议端口
   DEF_WEB_PORT   = 8090;   // 网页桥接端口（HTTP）
@@ -214,6 +214,12 @@ function GetShareSpeedBps: Double;
 procedure SetShareProgress(const AFile: string; ADone, ATotal: Int64; AActive: Boolean);
 function GetShareProgress(out AFile: string; out ADone, ATotal: Int64;
   out AActive: Boolean): Boolean;
+{ 接收重名文件处理结果提示（供接收页保存目录下方常驻显示，线程安全） }
+procedure SetRecvDupNotice(const AText: string);
+function GetRecvDupNotice: string;
+{ V0.12：接收与远端共享下载共用的重名落盘策略（不覆盖用户已有文件） }
+function ResolveRecvDuplicate(const ADesired, AShaMeta: string;
+  ASize: Int64; out AExistingSame: Boolean): string;
 { 共享认证/密钥口令：安全设置启用加密时叠加「传输密码」，使共享通道同样遵守安全设置 }
 function ShareKeyPassword(const ASharePass: string = ''): string;
 { 批次序号：每次启动发送任务递增，条目在开始发送时打上当前序号 }
@@ -430,6 +436,68 @@ begin
     Result := AActive;
   finally
     GShareProgLock.Leave;
+  end;
+end;
+
+var
+  FDupNoticeLock: TCriticalSection = nil;
+  FDupNotice: string = '';
+
+function GDupNoticeLock: TCriticalSection;
+begin
+  if FDupNoticeLock = nil then FDupNoticeLock := TCriticalSection.Create;
+  Result := FDupNoticeLock;
+end;
+
+procedure SetRecvDupNotice(const AText: string);
+begin
+  GDupNoticeLock.Enter;
+  try
+    FDupNotice := AText;
+  finally
+    GDupNoticeLock.Leave;
+  end;
+end;
+
+function ResolveRecvDuplicate(const ADesired, AShaMeta: string;
+  ASize: Int64; out AExistingSame: Boolean): string;
+var
+  Dir, Name, Ext, Cand: string;
+  N: Integer;
+begin
+  Result := ADesired;
+  AExistingSame := False;
+  if not TFile.Exists(ADesired) then Exit;
+  if (TFile.GetSize(ADesired) = ASize) and (ASize <= 64 * 1024 * 1024) and
+     (AShaMeta <> '') and SameText(HashSha256HexFile(ADesired), AShaMeta) then
+  begin
+    AExistingSame := True;
+    Exit;
+  end;
+  Dir := TPath.GetDirectoryName(ADesired);
+  Name := TPath.GetFileNameWithoutExtension(ADesired);
+  Ext := TPath.GetExtension(ADesired);
+  N := 1;
+  while N < 10000 do
+  begin
+    Cand := TPath.Combine(Dir, Format('%s (%d)%s', [Name, N, Ext]));
+    if not TFile.Exists(Cand) and not TDirectory.Exists(Cand) then
+    begin
+      Result := Cand;
+      Exit;
+    end;
+    Inc(N);
+  end;
+  raise Exception.Create('无法为重名文件分配保存路径（编号已达上限）');
+end;
+
+function GetRecvDupNotice: string;
+begin
+  GDupNoticeLock.Enter;
+  try
+    Result := FDupNotice;
+  finally
+    GDupNoticeLock.Leave;
   end;
 end;
 

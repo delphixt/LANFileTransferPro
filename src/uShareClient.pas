@@ -41,7 +41,8 @@ type
     function ReadCtrl(ATimeoutMS: Integer; out ACmd: string): TJSONObject;
     function SafeLocalPath(const ALocalDir, ARelPath: string): string;
     procedure Log(const AEvent, AResult, AFile: string; ASize: Int64;
-      const ASha, ADetail: string; ALevel: TLogLevel = llInfo);
+      const ASha, ADetail: string; ALevel: TLogLevel = llInfo;
+      const AProgress: string = ''; const ASpeed: string = '');
     procedure ConnectCore;
     function ListCore(const ARelPath: string; out ATruncated: Boolean): TShareEntryArray;
     function DownloadCore(const ARelPath, ALocalDir: string;
@@ -301,18 +302,23 @@ function TShareClient.DownloadCore(const ARelPath, ALocalDir: string;
   AProgress: TBrowseProgressProc; AData: Pointer): string;
 var
   J, Resp, Hdr: TJSONObject;
-  Cmd, ErrMsg, Sha, NonceB64, LocalPath: string;
+  Cmd, ErrMsg, Sha, NonceB64, LocalPath, DupTarget: string;
   NonceBase, Plain: TBytes;
   Frame: TRecvFrame;
   FileSize, Done, ThrottleBytes: Int64;
-  ThrottleTicks, WaitMS, LogTick: DWORD;
-  Ok, Created: Boolean;
+  ThrottleTicks, WaitMS, LogTick, SpeedTicks: DWORD;
+  SpeedBytes: Int64;
+  SpeedBps: Double;
+  Ok, Created, ExistingSame, SkipWrite: Boolean;
   FS: TFileStream;
 begin
   Result := '';
   ThrottleBytes := 0;
   ThrottleTicks := 0;
   LogTick := 0;
+  SpeedTicks := GetTickCount;
+  SpeedBytes := 0;
+  SpeedBps := 0;
   LocalPath := SafeLocalPath(ALocalDir, ARelPath);
   if LocalPath = '' then
     raise EShareClientError.Create('非法本地保存路径');
@@ -346,11 +352,36 @@ begin
   end;
   NonceBase := BytesFromBase64(NonceB64);
 
+  { V0.12：与常规接收端一致的接收重名策略。
+    同名同内容：跳过写入并保留原文件；同名不同内容：自动另存为「名称 (1).扩展名」，绝不覆盖。 }
+  DupTarget := ResolveRecvDuplicate(LocalPath, Sha, FileSize, ExistingSame);
+  SkipWrite := ExistingSame;
+  if ExistingSame then
+  begin
+    SetRecvDupNotice(Format('最近重名处理：%s 与已有文件同名同内容，已跳过重传并保留原文件。',
+      [ARelPath]));
+    Log('META', '重名同内容', ARelPath, FileSize, Sha,
+      '检测到重名且内容一致，跳过数据重传，原文件保留不覆盖，等待 SHA-256 终验');
+  end
+  else if DupTarget <> LocalPath then
+  begin
+    LocalPath := DupTarget;
+    SetRecvDupNotice(Format('最近重名处理：%s 已自动另存为 %s（原文件保留未覆盖）。',
+      [ARelPath, ExtractFileName(DupTarget)]));
+    Log('META', '重名自动改名', ARelPath, FileSize, Sha,
+      Format('目标已存在同名不同内容文件，自动改名为 "%s" 保存，原文件保留未覆盖',
+        [ExtractFileName(DupTarget)]), llWarn);
+  end;
+
   Created := False;
+  FS := nil;
   try
-  ForceDirectories(ExtractFilePath(LocalPath));
-  FS := TFileStream.Create(LocalPath, fmCreate);
-  Created := True;
+  if not SkipWrite then
+  begin
+    ForceDirectories(ExtractFilePath(LocalPath));
+    FS := TFileStream.Create(LocalPath, fmCreate);
+    Created := True;
+  end;
   try
     Done := 0;
     Ok := False;
@@ -372,7 +403,7 @@ begin
                JsonInt(Hdr, 'offset'), NonceBase, Plain) then
             raise EShareClientError.Create('AES-GCM 认证标签校验失败: ' + ARelPath);
           CheckCancelled;
-          if Length(Plain) > 0 then
+          if (not SkipWrite) and (FS <> nil) and (Length(Plain) > 0) then
             FS.WriteBuffer(Plain[0], Length(Plain));
           Inc(Done, Length(Plain));
           { 遵守基础设置「带宽限制」：共享接收与常规接收使用同一 RecvLimitKB }
@@ -393,14 +424,24 @@ begin
               ThrottleBytes := 0;
             end;
           end;
-          { 实时详细日志：每块记录偏移/大小/累计/限速/加密，至少每秒一条 }
-          if (GetTickCount - LogTick >= 1000) or (Done >= FileSize) then
+          { V0.12：实时详细日志，最多 250ms 一条；含块偏移/大小/进度/速率/限速等待/加密认证 }
+          if (GetTickCount - LogTick >= 250) or (Done >= FileSize) then
           begin
             LogTick := GetTickCount;
+            if GetTickCount > SpeedTicks then
+            begin
+              SpeedBps := (Done - SpeedBytes) * 1000.0 / (GetTickCount - SpeedTicks);
+              SpeedBytes := Done;
+              SpeedTicks := GetTickCount;
+            end;
             Log('RETRP', '传输中', ARelPath, Done, '',
-              Format('块偏移=%d 本块=%d 已收/总量=%d/%d 接收限速=%dKB/s 限速等待=%dms 加密=AES-256-GCM 认证=通过',
-                [JsonInt(Hdr, 'offset'), Length(Plain), Done, FileSize,
-                 GSettings.RecvLimitKB, WaitMS]));
+              Format('块偏移=%d 本块=%d 已收/总量=%s/%s 进度=%.1f%% 限速=%dKB/s 限速等待=%dms 加密=AES-256-GCM 逐块认证=通过 重试=%d 分块=%dKB',
+                [JsonInt(Hdr, 'offset'), Length(Plain), FormatBytes(Done),
+                 FormatBytes(FileSize), Done * 100.0 / MaxI64(1, FileSize),
+                 GSettings.RecvLimitKB, WaitMS, GSettings.RetryCount,
+                 GSettings.ChunkSize div 1024]), llInfo,
+              Format('%.1f%%', [Done * 100.0 / MaxI64(1, FileSize)]),
+              FormatSpeed(SpeedBps));
           end;
           if Assigned(AProgress) then AProgress(ARelPath, Done, FileSize, AData);
         end
@@ -426,7 +467,8 @@ begin
   end;
   if not SameText(HashSha256HexFile(LocalPath), Sha) then
   begin
-    DeleteFile(PChar(LocalPath));
+    { V0.12：只删除本次自己创建的目标，绝不删除用户已有同名文件 }
+    if Created then DeleteFile(PChar(LocalPath));
     raise EShareClientError.Create('SHA-256 整文件终验失败: ' + ARelPath);
   end;
   Result := LocalPath;
@@ -440,6 +482,7 @@ end;
 function TShareClient.UploadCore(const ARelPath, ALocalFile: string;
   AProgress: TBrowseProgressProc; AData: Pointer): string;
 var
+  LogTick: DWORD;
   J, Resp, Hdr: TJSONObject;
   Cmd, Sha, NonceB64: string;
   NonceBase, Plain, Cipher: TBytes;
@@ -495,6 +538,7 @@ begin
 
   ThrottleBytes := 0;
   ThrottleTicks := 0;
+  LogTick := 0;
   FS := TFileStream.Create(ALocalFile, fmOpenRead or fmShareDenyWrite);
   try
     Done := 0;
@@ -539,9 +583,16 @@ begin
           ThrottleBytes := 0;
         end;
       end;
-      Log('STORP', '传输中', ARelPath, Done, '',
-        Format('块偏移=%d 本块=%d 已发/总量=%d/%d 发送限速=%dKB/s 限速等待=%dms 加密=AES-256-GCM 分块=%dKB',
-          [Offset, N, Done, Size, GSettings.SendLimitKB, WaitMS, ChunkSize div 1024]));
+      if (GetTickCount - LogTick >= 250) or (Done >= Size) then
+      begin
+        LogTick := GetTickCount;
+        Log('STORP', '传输中', ARelPath, Done, '',
+          Format('块偏移=%d 本块=%d 已发/总量=%s/%s 进度=%.1f%% 发送限速=%dKB/s 限速等待=%dms 加密=AES-256-GCM 分块=%dKB 重试=%d',
+            [Offset, N, FormatBytes(Done), FormatBytes(Size),
+             Done * 100.0 / MaxI64(1, Size), GSettings.SendLimitKB, WaitMS,
+             ChunkSize div 1024, GSettings.RetryCount]), llInfo,
+          Format('%.1f%%', [Done * 100.0 / MaxI64(1, Size)]), '');
+      end;
       if Assigned(AProgress) then AProgress(ARelPath, Done, Size, AData);
     end;
   finally
@@ -663,7 +714,8 @@ begin
 end;
 
 procedure TShareClient.Log(const AEvent, AResult, AFile: string; ASize: Int64;
-  const ASha, ADetail: string; ALevel: TLogLevel);
+  const ASha, ADetail: string; ALevel: TLogLevel;
+  const AProgress, ASpeed: string);
 var
   R: TLogRec;
 begin
@@ -680,8 +732,9 @@ begin
     R.Encrypted := '是'
   else
     R.Encrypted := '';
-  R.Progress := '100.0%';
+  if AProgress <> '' then R.Progress := AProgress else R.Progress := '100.0%';
   R.ServerPath := FHost + ':' + IntToStr(FPort);
+  R.Speed := ASpeed;
   R.Detail := ADetail;
   LogWrite(R);
 end;

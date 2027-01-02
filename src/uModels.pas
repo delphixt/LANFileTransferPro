@@ -16,7 +16,7 @@ uses
 const
   { 版本与协议常量 }
   APP_NAME       = '网驿 . 局域网高速加密传输工具';
-  APP_VERSION    = 'V0.13';
+  APP_VERSION    = 'V0.14';
   PROTO_VERSION  = '1.0';
   DEF_TCP_PORT   = 7878;   // 原生 TCP 协议端口
   DEF_WEB_PORT   = 8090;   // 网页桥接端口（HTTP）

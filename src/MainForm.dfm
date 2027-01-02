@@ -827,15 +827,15 @@ object FrmMain: TMainForm
         object tvSettings: TTreeView
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWindowText
-          Font.Height = -12
+          Font.Height = -11
           Font.Name = 'Microsoft YaHei UI'
           Font.Style = []
           ParentFont = False
-          Left = 0
-          Top = 0
-          Width = 200
-          Height = 588
-          Align = alClient
+          Left = 2
+          Top = 5
+          Width = 196
+          Height = 583
+          Anchors = [akLeft, akTop, akRight, akBottom]
           Indent = 19
           ReadOnly = True
           TabOrder = 0
@@ -1118,6 +1118,7 @@ object FrmMain: TMainForm
   end
   object tcpReceiver: TIdTCPServer
     Bindings = <>
+    UseNagle = False
     DefaultPort = 0
     OnExecute = tcpReceiverExecute
     Left = 880
@@ -1125,6 +1126,7 @@ object FrmMain: TMainForm
   end
   object tcpShare: TIdTCPServer
     Bindings = <>
+    UseNagle = False
     DefaultPort = 7879
     OnExecute = tcpShareExecute
     Left = 920
@@ -1132,6 +1134,7 @@ object FrmMain: TMainForm
   end
   object httpWeb: TIdHTTPServer
     Bindings = <>
+    UseNagle = False
     OnCommandGet = httpWebCommandGet
     Left = 840
     Top = 8

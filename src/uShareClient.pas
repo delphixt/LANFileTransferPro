@@ -5,6 +5,7 @@ unit uShareClient;
   可在后台线程中直接运行。
   写操作（Upload / MkDir / DeletePath / Rename）是否可用由共享方授权（Perms），
   未授权时服务端返回 READ_ONLY 错误。共享方支持同时共享多个目录：单目录时
+  V0.14：下载先发 probe 探测元数据，本地已有同名同内容文件时跳过整文件传输。
   List('') 直接列出目录内容，多目录时 List('') 返回各共享目录（顶层虚拟文件夹）。
 }
 
@@ -86,6 +87,8 @@ begin
   FIO := nil;
   FKey := nil;
   FClient := TIdTCPClient.Create(nil);
+  // V0.14：关闭 Nagle，降低控制命令与探测应答的往返延迟
+  FClient.UseNagle := False;
 end;
 
 destructor TShareClient.Destroy;
@@ -309,10 +312,11 @@ var
   ThrottleTicks, WaitMS, LogTick, SpeedTicks: DWORD;
   SpeedBytes: Int64;
   SpeedBps: Double;
-  Ok, Created, ExistingSame, SkipWrite: Boolean;
+  Ok, Created, ExistingSame: Boolean;
   FS: TFileStream;
 begin
   Result := '';
+  FileSize := 0;
   ThrottleBytes := 0;
   ThrottleTicks := 0;
   LogTick := 0;
@@ -323,6 +327,80 @@ begin
   if LocalPath = '' then
     raise EShareClientError.Create('非法本地保存路径');
 
+  { V0.14：先只探测文件元数据（大小/摘要/随机数），不传输任何数据块。
+    本地已有同名同内容文件时可直接跳过整文件传输，不再“先下载再丢弃”。 }
+  J := JsonNew;
+  try
+    JsonPutStr(J, 'cmd', CMD_RETR);
+    JsonPutStr(J, 'path', ARelPath);
+    JsonPutInt(J, 'offset', 0);
+    JsonPutBool(J, 'probe', True);
+    SendCtrl(J);
+  finally
+    J.Free;
+  end;
+
+  Resp := ReadCtrl(120000, Cmd);
+  if Resp = nil then raise EShareClientError.Create('文件探测响应为空');
+  try
+    if Cmd = CMD_SHARE_ERROR then
+    begin
+      ErrMsg := JsonStr(Resp, 'msg');
+      FLastError := ErrMsg;
+      raise EShareClientError.Create(ErrMsg);
+    end;
+    if Cmd <> CMD_RETR_OK then
+      raise EShareClientError.Create('文件探测响应异常: ' + Cmd);
+    FileSize := JsonInt(Resp, 'size');
+    Sha := JsonStr(Resp, 'sha256');
+    NonceB64 := JsonStr(Resp, 'nonce');
+  finally
+    Resp.Free;
+  end;
+
+  { 探测响应之后服务端会立即补发一个 RETR_END（不含数据块），必须先消费掉 }
+  Frame := ReadFrame(FIO, 120000);
+  Hdr := Frame.Header;
+  try
+    if Hdr = nil then
+      raise EShareClientError.Create('文件探测未正常结束: ' + ARelPath);
+    Cmd := FrameCmd(Frame);
+    if Cmd <> CMD_RETR_END then
+      raise EShareClientError.Create('文件探测响应异常: ' + Cmd);
+    if not SameText(JsonStr(Hdr, 'sha256'), Sha) then
+      raise EShareClientError.Create('服务端探测摘要不一致');
+  finally
+    SetLength(Frame.Payload, 0);
+    Hdr.Free;
+  end;
+
+  { 与常规接收端一致的接收重名策略。
+    同名同内容：本地摘要校验通过后直接跳过，不再向共享方拉取数据块；
+    同名不同内容：自动另存为「名称 (1).扩展名」，绝不覆盖。 }
+  DupTarget := ResolveRecvDuplicate(LocalPath, Sha, FileSize, ExistingSame);
+  if ExistingSame then
+  begin
+    if not SameText(HashSha256HexFile(LocalPath), Sha) then
+      raise EShareClientError.Create('本地同名文件校验失败: ' + ARelPath);
+    SetRecvDupNotice(Format('最近重名处理：%s 与已有文件同名同内容，已跳过重传并保留原文件。',
+      [ARelPath]));
+    Log('META', '重名同内容', ARelPath, FileSize, Sha,
+      '检测到重名且内容一致，已跳过整文件传输（零数据块），本地文件 SHA-256 校验通过、原文件保留');
+    if Assigned(AProgress) then AProgress(ARelPath, FileSize, FileSize, AData);
+    Result := LocalPath;
+    Exit;
+  end;
+  if DupTarget <> LocalPath then
+  begin
+    LocalPath := DupTarget;
+    SetRecvDupNotice(Format('最近重名处理：%s 已自动另存为 %s（原文件保留未覆盖）。',
+      [ARelPath, ExtractFileName(DupTarget)]));
+    Log('META', '重名自动改名', ARelPath, FileSize, Sha,
+      Format('目标已存在同名不同内容文件，自动改名为 "%s" 保存，原文件保留未覆盖',
+        [ExtractFileName(DupTarget)]), llWarn);
+  end;
+
+  { 真正开始下载：重新发起不带 probe 的 RETR 请求 }
   J := JsonNew;
   try
     JsonPutStr(J, 'cmd', CMD_RETR);
@@ -332,7 +410,6 @@ begin
   finally
     J.Free;
   end;
-
   Resp := ReadCtrl(120000, Cmd);
   if Resp = nil then raise EShareClientError.Create('文件响应为空');
   try
@@ -344,135 +421,114 @@ begin
     end;
     if Cmd <> CMD_RETR_OK then
       raise EShareClientError.Create('文件响应异常: ' + Cmd);
-    FileSize := JsonInt(Resp, 'size');
-    Sha := JsonStr(Resp, 'sha256');
+    if JsonInt(Resp, 'size') <> FileSize then
+      raise EShareClientError.Create('文件在探测后发生变化: ' + ARelPath);
     NonceB64 := JsonStr(Resp, 'nonce');
   finally
     Resp.Free;
   end;
   NonceBase := BytesFromBase64(NonceB64);
 
-  { V0.12：与常规接收端一致的接收重名策略。
-    同名同内容：跳过写入并保留原文件；同名不同内容：自动另存为「名称 (1).扩展名」，绝不覆盖。 }
-  DupTarget := ResolveRecvDuplicate(LocalPath, Sha, FileSize, ExistingSame);
-  SkipWrite := ExistingSame;
-  if ExistingSame then
-  begin
-    SetRecvDupNotice(Format('最近重名处理：%s 与已有文件同名同内容，已跳过重传并保留原文件。',
-      [ARelPath]));
-    Log('META', '重名同内容', ARelPath, FileSize, Sha,
-      '检测到重名且内容一致，跳过数据重传，原文件保留不覆盖，等待 SHA-256 终验');
-  end
-  else if DupTarget <> LocalPath then
-  begin
-    LocalPath := DupTarget;
-    SetRecvDupNotice(Format('最近重名处理：%s 已自动另存为 %s（原文件保留未覆盖）。',
-      [ARelPath, ExtractFileName(DupTarget)]));
-    Log('META', '重名自动改名', ARelPath, FileSize, Sha,
-      Format('目标已存在同名不同内容文件，自动改名为 "%s" 保存，原文件保留未覆盖',
-        [ExtractFileName(DupTarget)]), llWarn);
-  end;
-
   Created := False;
   FS := nil;
   try
-  if not SkipWrite then
-  begin
     ForceDirectories(ExtractFilePath(LocalPath));
     FS := TFileStream.Create(LocalPath, fmCreate);
     Created := True;
-  end;
-  try
-    Done := 0;
-    Ok := False;
-    while True do
-    begin
-      CheckCancelled;
-      Frame := ReadFrame(FIO, 300000);
-      Hdr := Frame.Header;
-      if Hdr = nil then
+    try
+      Done := 0;
+      Ok := False;
+      while True do
       begin
-        SetLength(Frame.Payload, 0);
-        Break;
-      end;
-      try
-        Cmd := FrameCmd(Frame);
-        if (Cmd = CMD_CHUNK) and (Frame.Kind = fkData) then
+        CheckCancelled;
+        Frame := ReadFrame(FIO, 300000);
+        Hdr := Frame.Header;
+        if Hdr = nil then
         begin
-          if not FKey.DecryptChunk(Frame.Payload,
-               JsonInt(Hdr, 'offset'), NonceBase, Plain) then
-            raise EShareClientError.Create('AES-GCM 认证标签校验失败: ' + ARelPath);
-          CheckCancelled;
-          if (not SkipWrite) and (FS <> nil) and (Length(Plain) > 0) then
-            FS.WriteBuffer(Plain[0], Length(Plain));
-          Inc(Done, Length(Plain));
-          { 遵守基础设置「带宽限制」：共享接收与常规接收使用同一 RecvLimitKB }
-          WaitMS := 0;
-          if GSettings.RecvLimitKB > 0 then
-          begin
-            if ThrottleTicks = 0 then
-            begin
-              ThrottleTicks := GetTickCount;
-              ThrottleBytes := 0;
-            end;
-            Inc(ThrottleBytes, Length(Plain));
-            if ThrottleBytes >= Int64(GSettings.RecvLimitKB) * 1024 div 5 then
-            begin
-              WaitMS := Round(ThrottleBytes * 1000.0 / (GSettings.RecvLimitKB * 1024.0));
-              if WaitMS > 0 then Sleep(WaitMS);
-              ThrottleTicks := GetTickCount;
-              ThrottleBytes := 0;
-            end;
-          end;
-          { V0.12：实时详细日志，最多 250ms 一条；含块偏移/大小/进度/速率/限速等待/加密认证 }
-          if (GetTickCount - LogTick >= 250) or (Done >= FileSize) then
-          begin
-            LogTick := GetTickCount;
-            if GetTickCount > SpeedTicks then
-            begin
-              SpeedBps := (Done - SpeedBytes) * 1000.0 / (GetTickCount - SpeedTicks);
-              SpeedBytes := Done;
-              SpeedTicks := GetTickCount;
-            end;
-            Log('RETRP', '传输中', ARelPath, Done, '',
-              Format('块偏移=%d 本块=%d 已收/总量=%s/%s 进度=%.1f%% 限速=%dKB/s 限速等待=%dms 加密=AES-256-GCM 逐块认证=通过 重试=%d 分块=%dKB',
-                [JsonInt(Hdr, 'offset'), Length(Plain), FormatBytes(Done),
-                 FormatBytes(FileSize), Done * 100.0 / MaxI64(1, FileSize),
-                 GSettings.RecvLimitKB, WaitMS, GSettings.RetryCount,
-                 GSettings.ChunkSize div 1024]), llInfo,
-              Format('%.1f%%', [Done * 100.0 / MaxI64(1, FileSize)]),
-              FormatSpeed(SpeedBps));
-          end;
-          if Assigned(AProgress) then AProgress(ARelPath, Done, FileSize, AData);
-        end
-        else if Cmd = CMD_RETR_END then
-        begin
-          if not SameText(JsonStr(Hdr, 'sha256'), Sha) then
-            raise EShareClientError.Create('服务端终验摘要不一致');
-          Ok := True;
+          SetLength(Frame.Payload, 0);
           Break;
-        end
-        else if Cmd = CMD_SHARE_ERROR then
-          raise EShareClientError.Create(JsonStr(Hdr, 'msg', '服务端错误'));
-      finally
-        SetLength(Frame.Payload, 0);
-        SetLength(Plain, 0);
-        Hdr.Free;
+        end;
+        try
+          Cmd := FrameCmd(Frame);
+          if (Cmd = CMD_CHUNK) and (Frame.Kind = fkData) then
+          begin
+            if not FKey.DecryptChunk(Frame.Payload,
+                 JsonInt(Hdr, 'offset'), NonceBase, Plain) then
+              raise EShareClientError.Create('AES-GCM 认证标签校验失败: ' + ARelPath);
+            CheckCancelled;
+            if (FS <> nil) and (Length(Plain) > 0) then
+              FS.WriteBuffer(Plain[0], Length(Plain));
+            Inc(Done, Length(Plain));
+            { 遵守基础设置「带宽限制」：共享接收与常规接收使用同一 RecvLimitKB }
+            WaitMS := 0;
+            if GSettings.RecvLimitKB > 0 then
+            begin
+              if ThrottleTicks = 0 then
+              begin
+                ThrottleTicks := GetTickCount;
+                ThrottleBytes := 0;
+              end;
+              Inc(ThrottleBytes, Length(Plain));
+              if ThrottleBytes >= Int64(GSettings.RecvLimitKB) * 1024 div 5 then
+              begin
+                WaitMS := Round(ThrottleBytes * 1000.0 / (GSettings.RecvLimitKB * 1024.0));
+                if WaitMS > 0 then Sleep(WaitMS);
+                ThrottleTicks := GetTickCount;
+                ThrottleBytes := 0;
+              end;
+            end;
+            { 实时详细日志，最多 250ms 一条；含块偏移/大小/进度/速率/限速等待/加密认证 }
+            if (GetTickCount - LogTick >= 250) or (Done >= FileSize) then
+            begin
+              LogTick := GetTickCount;
+              if GetTickCount > SpeedTicks then
+              begin
+                SpeedBps := (Done - SpeedBytes) * 1000.0 / (GetTickCount - SpeedTicks);
+                SpeedBytes := Done;
+                SpeedTicks := GetTickCount;
+              end;
+              Log('RETRP', '传输中', ARelPath, Done, '',
+                Format('块偏移=%d 本块=%d 已收/总量=%s/%s 进度=%.1f%% 限速=%dKB/s 限速等待=%dms 加密=AES-256-GCM 逐块认证=通过 重试=%d 分块=%dKB',
+                  [JsonInt(Hdr, 'offset'), Length(Plain), FormatBytes(Done),
+                   FormatBytes(FileSize), Done * 100.0 / MaxI64(1, FileSize),
+                   GSettings.RecvLimitKB, WaitMS, GSettings.RetryCount,
+                   GSettings.ChunkSize div 1024]), llInfo,
+                Format('%.1f%%', [Done * 100.0 / MaxI64(1, FileSize)]),
+                FormatSpeed(SpeedBps));
+            end;
+            if Assigned(AProgress) then AProgress(ARelPath, Done, FileSize, AData);
+          end
+          else if Cmd = CMD_RETR_END then
+          begin
+            if Done <> FileSize then
+              raise EShareClientError.Create('文件长度不一致: ' + ARelPath);
+            if not SameText(JsonStr(Hdr, 'sha256'), Sha) then
+              raise EShareClientError.Create('服务端终验摘要不一致');
+            Ok := True;
+            Break;
+          end
+          else if Cmd = CMD_SHARE_ERROR then
+            raise EShareClientError.Create(JsonStr(Hdr, 'msg', '服务端错误'));
+        finally
+          SetLength(Frame.Payload, 0);
+          SetLength(Plain, 0);
+          Hdr.Free;
+        end;
       end;
+      if not Ok then
+        raise EShareClientError.Create('文件传输提前中断: ' + ARelPath);
+    finally
+      FS.Free;
     end;
-    if not Ok then
-      raise EShareClientError.Create('文件传输提前中断: ' + ARelPath);
-  finally
-    FS.Free;
-  end;
-  if not SameText(HashSha256HexFile(LocalPath), Sha) then
-  begin
-    { V0.12：只删除本次自己创建的目标，绝不删除用户已有同名文件 }
-    if Created then DeleteFile(PChar(LocalPath));
-    raise EShareClientError.Create('SHA-256 整文件终验失败: ' + ARelPath);
-  end;
-  Result := LocalPath;
-  Created := False;
+    if not SameText(HashSha256HexFile(LocalPath), Sha) then
+    begin
+      { 只删除本次自己创建的目标，绝不删除用户已有同名文件 }
+      DeleteFile(PChar(LocalPath));
+      Created := False;
+      raise EShareClientError.Create('SHA-256 整文件终验失败: ' + ARelPath);
+    end;
+    Result := LocalPath;
+    Created := False;
   except
     if Created then DeleteFile(PChar(LocalPath));
     raise;
@@ -493,6 +549,7 @@ var
   ThrottleTicks, WaitMS: DWORD;
 begin
   Result := '';
+  ChunkSize := SHARE_CHUNK_SIZE;
   if FKey = nil then raise EShareClientError.Create('尚未连接共享会话');
   if not FileExists(ALocalFile) then
     raise EShareClientError.Create('本地文件不存在: ' + ALocalFile);
@@ -834,9 +891,7 @@ begin
         end;
       end;
     end;
-    Log('VERIFY', '一致', ARelPath, TFile.GetSize(Result), HashSha256HexFile(Result),
-      Format('SHA-256 终验一致（本地重算=服务端声明=%s）；AES-GCM 每块认证标签通过；限速=%dKB/s；分块=%dKB；本地保存=%s',
-        [HashSha256HexFile(Result), GSettings.RecvLimitKB, GSettings.ChunkSize div 1024, Result]));
+    // V0.14：本地最终摘要只重算一次，VERIFY 与“下载成功”两条日志复用，避免大文件被反复整文件哈希
     Sz := 0;
     Sha := '';
     if FileExists(Result) then
@@ -844,6 +899,9 @@ begin
       Sz := TFile.GetSize(Result);
       Sha := HashSha256HexFile(Result);
     end;
+    Log('VERIFY', '一致', ARelPath, Sz, Sha,
+      Format('SHA-256 终验一致（本地重算=服务端声明=%s）；AES-GCM 每块认证标签通过；限速=%dKB/s；分块=%dKB；本地保存=%s',
+        [Sha, GSettings.RecvLimitKB, GSettings.ChunkSize div 1024, Result]));
     Log('RETR', '成功', ARelPath, Sz, Sha,
       Format('下载完成 本地文件="%s" 大小=%s 耗时=%d ms 平均速率=%s SHA-256 终验一致',
         [Result, FormatBytes(Sz), GetTickCount - T0,
@@ -903,9 +961,10 @@ begin
         end;
       end;
     end;
-    Log('VERIFY', '一致', ARelPath, TFile.GetSize(ALocalFile), HashSha256HexFile(ALocalFile),
+    // V0.14：复用入口处已计算的 Sz/Sha，不再为 VERIFY 日志重复整文件哈希
+    Log('VERIFY', '一致', ARelPath, Sz, Sha,
       Format('服务端 SHA-256 终验一致（%s）；AES-GCM 每块认证标签通过；限速=%dKB/s',
-        [HashSha256HexFile(ALocalFile), GSettings.SendLimitKB]));
+        [Sha, GSettings.SendLimitKB]));
     Log('STOR', '成功', ARelPath, Sz, Sha,
       Format('上传完成 本地文件="%s" 远端路径="%s" 大小=%s 耗时=%d ms 平均速率=%s',
         [ALocalFile, ARelPath, FormatBytes(Sz), GetTickCount - T0,

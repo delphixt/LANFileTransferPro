@@ -135,6 +135,8 @@ begin
   FTaskId := GUIDToString(TmpGuid);
   FIO := nil;
   FClient := TIdTCPClient.Create(nil);
+  // V0.14：关闭 Nagle，避免小控制帧/应答被延迟确认拖慢
+  FClient.UseNagle := False;
   FFileSeq := 0;
   FreeOnTerminate := True;
   inherited Create(False);

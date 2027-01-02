@@ -14,6 +14,13 @@ unit uShareSession;
        写命令逐条校验权限，未授权一律返回 READ_ONLY；
     5. 文件数据沿用 LANTCP v1.0 的 DATA 帧 + AES-256-GCM 分块加密，
        nonce = nonceBase(4) + 块偏移(8)，接收端做 SHA-256 整文件终验。
+  V0.14：
+    - RETR 支持 probe 探测（只回元数据与摘要，不发数据块），客户端据此跳过
+      同内容重复文件的整文件传输；摘要按 路径+大小+修改时间 缓存，避免重复哈希；
+    - 认证失败按连续次数递增等待（250ms 起，封顶 3s），成功即清零；
+    - 并发共享会话上限 MAX_SHARE_SESSIONS，防连接耗尽；
+    - STOR 临时文件名按线程唯一，避免并发上传同名目标互相覆盖；
+    - 会话级 AES 密钥在 AUTH_OK 时派生一次并复用，probe/每次传输不再重复 PBKDF2。
 }
 
 interface
@@ -83,7 +90,7 @@ function SharePermsText(APerms: Integer): string;
 implementation
 
 uses
-  IdTCPServer;
+  IdTCPServer, SyncObjs;
 
 const
   INVALID_FILE_ATTRIBUTES = DWORD(-1);
@@ -430,6 +437,156 @@ begin
   end;
 end;
 
+const
+  MAX_SHARE_SESSIONS = 32;
+  AUTH_FAIL_BASE_MS = 250;
+  AUTH_FAIL_MAX_MS  = 3000;
+  SHARE_HASH_CACHE_MAX = 32;
+
+type
+  TShareHashCacheItem = record
+    Path: string;
+    Size: Int64;
+    Age: Integer;
+    Tick: DWORD;
+    Sha: string;
+  end;
+
+var
+  ShareGuardLock: TCriticalSection = nil;
+  ShareSessActive: Integer = 0;
+  ShareAuthFailCount: Integer = 0;
+  ShareAuthLastFailTick: DWORD = 0;
+  ShareHashCache: array of TShareHashCacheItem;
+
+{ 进入共享会话：超过并发上限返回 False（防止连接耗尽线程） }
+function ShareSessEnter: Boolean;
+begin
+  Result := False;
+  if ShareGuardLock = nil then Exit;
+  ShareGuardLock.Enter;
+  try
+    if ShareSessActive >= MAX_SHARE_SESSIONS then Exit;
+    Inc(ShareSessActive);
+    Result := True;
+  finally
+    ShareGuardLock.Leave;
+  end;
+end;
+
+procedure ShareSessLeave;
+begin
+  if ShareGuardLock = nil then Exit;
+  ShareGuardLock.Enter;
+  try
+    if ShareSessActive > 0 then Dec(ShareSessActive);
+  finally
+    ShareGuardLock.Leave;
+  end;
+end;
+
+{ 登记一次认证失败并返回本次应等待的毫秒数：连续失败越多等待越久 }
+function RegisterAuthFailureMS: DWORD;
+var
+  Fails: Integer;
+begin
+  Result := AUTH_FAIL_BASE_MS;
+  if ShareGuardLock = nil then Exit;
+  ShareGuardLock.Enter;
+  try
+    if (ShareAuthLastFailTick <> 0) and (GetTickCount - ShareAuthLastFailTick > 60000) then
+      ShareAuthFailCount := 0;
+    Inc(ShareAuthFailCount);
+    ShareAuthLastFailTick := GetTickCount;
+    Fails := ShareAuthFailCount;
+  finally
+    ShareGuardLock.Leave;
+  end;
+  Result := AUTH_FAIL_BASE_MS * DWORD(Fails);
+  if Result > AUTH_FAIL_MAX_MS then Result := AUTH_FAIL_MAX_MS;
+end;
+
+procedure ResetAuthFailureCount;
+begin
+  if ShareGuardLock = nil then Exit;
+  ShareGuardLock.Enter;
+  try
+    ShareAuthFailCount := 0;
+    ShareAuthLastFailTick := 0;
+  finally
+    ShareGuardLock.Leave;
+  end;
+end;
+
+{ 文件 SHA-256 缓存：按 路径 + 大小 + 修改时间 命中，避免 probe/续传时重复整文件哈希 }
+function CachedSha256ForFile(const APath: string; ASize: Int64): string;
+var
+  Age: Integer;
+  I, Slot, Count, OldestIdx: Integer;
+  OldestTick: DWORD;
+  Found: Boolean;
+begin
+  Age := FileAge(APath);
+  Result := '';
+  Found := False;
+  if ShareGuardLock <> nil then
+  begin
+    ShareGuardLock.Enter;
+    try
+      for I := 0 to High(ShareHashCache) do
+        if SameText(ShareHashCache[I].Path, APath) and
+           (ShareHashCache[I].Size = ASize) and (ShareHashCache[I].Age = Age) then
+        begin
+          Result := ShareHashCache[I].Sha;
+          ShareHashCache[I].Tick := GetTickCount;
+          Found := True;
+          Break;
+        end;
+    finally
+      ShareGuardLock.Leave;
+    end;
+  end;
+  if Found then Exit;
+
+  Result := HashSha256HexFile(APath);
+  if (Result = '') or (Age = -1) or (ShareGuardLock = nil) then Exit;
+  ShareGuardLock.Enter;
+  try
+    Slot := -1;
+    Count := Length(ShareHashCache);
+    for I := 0 to Count - 1 do
+      if SameText(ShareHashCache[I].Path, APath) then
+      begin
+        Slot := I;
+        Break;
+      end;
+    if (Slot < 0) and (Count < SHARE_HASH_CACHE_MAX) then
+    begin
+      SetLength(ShareHashCache, Count + 1);
+      Slot := Count;
+    end;
+    if Slot < 0 then
+    begin
+      OldestIdx := 0;
+      OldestTick := ShareHashCache[0].Tick;
+      for I := 1 to Count - 1 do
+        if ShareHashCache[I].Tick < OldestTick then
+        begin
+          OldestTick := ShareHashCache[I].Tick;
+          OldestIdx := I;
+        end;
+      Slot := OldestIdx;
+    end;
+    ShareHashCache[Slot].Path := APath;
+    ShareHashCache[Slot].Size := ASize;
+    ShareHashCache[Slot].Age := Age;
+    ShareHashCache[Slot].Sha := Result;
+    ShareHashCache[Slot].Tick := GetTickCount;
+  finally
+    ShareGuardLock.Leave;
+  end;
+end;
+
 procedure HandleList(IO: TD7IO; const ARoots: TShareRoots; APeer: string; AReq: TJSONObject);
 var
   Rel, Full, Mask, Name, Ext, RelChild, FullChild, SubRel: string;
@@ -573,13 +730,14 @@ begin
   end;
 end;
 
-procedure HandleRetr(IO: TD7IO; const ARoots: TShareRoots; const APassword, APeer: string;
-  const ASalt: TBytes; AReq: TJSONObject);
+procedure HandleRetr(IO: TD7IO; const ARoots: TShareRoots; AKey: TAesGcmKey;
+  const APeer: string; AReq: TJSONObject);
 var
   Rel, Full, Sha, NonceB64: string;
   Offset, ToRead, PlainLen: Integer;
+  Off64: Int64;
+  Probe: Boolean;
   FileSize, Sent: Int64;
-  Key: TAesGcmKey;
   NonceBase, Plain, Cipher: TBytes;
   FS: TFileStream;
   Hdr: TJSONObject;
@@ -589,7 +747,9 @@ var
   SubRel: string;
 begin
   Rel := JsonStr(AReq, 'path');
-  Offset := Integer(JsonInt(AReq, 'offset', 0));
+  Probe := JsonBool(AReq, 'probe');
+  Off64 := JsonInt(AReq, 'offset', 0);
+  Offset := 0;
   Full := '';
   FileSize := 0;
   Sha := '';
@@ -608,35 +768,36 @@ begin
         [APeer, Rel, Full]), llWarn);
     Exit;
   end;
-  if Offset < 0 then
+  if (Off64 < 0) or (Off64 > High(Integer)) then
   begin
     SendShareError(IO, ERR_BAD_REQUEST, 'Invalid resume offset');
     ShareLog('RETR', '失败', Rel, 0, '',
-      Format('客户端=%s 下载失败，续传偏移非法：offset=%d', [APeer, Offset]), llWarn);
+      Format('客户端=%s 下载失败，续传偏移非法：offset=%d', [APeer, Off64]), llWarn);
     Exit;
   end;
+  Offset := Integer(Off64);
 
-  Key := nil;
   FS := nil;
   Chunks := 0;
   Sent := 0;
   T0 := GetTickCount;
   LastLogTick := T0;
   try
-    Key := TAesGcmKey.CreateFromPassword(APassword, ASalt);
+    // V0.14：复用会话级密钥（AUTH_OK 时派生一次），probe 与每次传输不再重复 PBKDF2
     FS := TFileStream.Create(Full, fmOpenRead or fmShareDenyWrite);
     FileSize := FS.Size;
     if Offset > FileSize then Offset := Integer(FileSize);
-    Sha := HashSha256HexFile(Full);
+    Sha := CachedSha256ForFile(Full, FileSize);
     NonceBase := CryptoRandomBytes(4);
     NonceB64 := Base64FromBytes(NonceBase);
     ChunkSize := GSettings.ChunkSize;
     if (ChunkSize < 16384) or (ChunkSize > 4 * 1024 * 1024) then
       ChunkSize := SHARE_CHUNK_SIZE;
 
-    ShareLog('RETR', '开始', Rel, FileSize, Sha,
-      Format('客户端=%s 请求下载 相对路径="%s" 物理路径=%s 大小=%s 起始偏移=%d 分块=%d 字节 加密=AES-256-GCM',
-        [APeer, Rel, Full, FormatBytes(FileSize), Offset, ChunkSize]));
+    if not Probe then
+      ShareLog('RETR', '开始', Rel, FileSize, Sha,
+        Format('客户端=%s 请求下载 相对路径="%s" 物理路径=%s 大小=%s 起始偏移=%d 分块=%d 字节 加密=AES-256-GCM',
+          [APeer, Rel, Full, FormatBytes(FileSize), Offset, ChunkSize]));
 
     Hdr := JsonNew;
     try
@@ -652,41 +813,45 @@ begin
       Hdr.Free;
     end;
 
-    if Offset > 0 then FS.Seek(Offset, soFromBeginning);
-    Sent := Offset;
-    while FS.Position < FileSize do
+    // V0.14：probe 只回元数据与摘要（下方立即发送 RETR_END），不进入数据块循环
+    if not Probe then
     begin
-      ChunkSize := GSettings.ChunkSize;
-      if (ChunkSize < 16384) or (ChunkSize > 4 * 1024 * 1024) then
-        ChunkSize := SHARE_CHUNK_SIZE;
-      ToRead := ChunkSize;
-      if FS.Position + ToRead > FileSize then
-        ToRead := Integer(FileSize - FS.Position);
-      SetLength(Plain, ToRead);
-      PlainLen := FS.Read(Plain[0], ToRead);
-      if PlainLen <= 0 then Break;
-      SetLength(Plain, PlainLen);
-      Cipher := Key.EncryptChunk(Plain, FS.Position - PlainLen, NonceBase);
-      Hdr := JsonNew;
-      try
-        JsonPutStr(Hdr, 'cmd', CMD_CHUNK);
-        JsonPutStr(Hdr, 'path', Rel);
-        JsonPutInt(Hdr, 'offset', FS.Position - PlainLen);
-        JsonPutInt(Hdr, 'plainLen', PlainLen);
-        WriteDataFrame(IO, Hdr, Cipher);
-      finally
-        Hdr.Free;
-      end;
-      Inc(Sent, PlainLen);
-      Inc(Chunks);
-      if (GetTickCount - LastLogTick >= 250) or (Sent >= FileSize) then
+      if Offset > 0 then FS.Seek(Offset, soFromBeginning);
+      Sent := Offset;
+      while FS.Position < FileSize do
       begin
-        LastLogTick := GetTickCount;
-        ShareLog('RETRP', '发送中', Rel, Sent, Sha,
-          Format('客户端=%s 块=%d 偏移=%d 本块=%d 已发/总量=%s/%s 进度=%.1f%% 加密=AES-256-GCM',
-            [APeer, Chunks, FS.Position - PlainLen, PlainLen,
-             FormatBytes(Sent), FormatBytes(FileSize),
-             Sent * 100.0 / MaxI64(1, FileSize)]));
+        ChunkSize := GSettings.ChunkSize;
+        if (ChunkSize < 16384) or (ChunkSize > 4 * 1024 * 1024) then
+          ChunkSize := SHARE_CHUNK_SIZE;
+        ToRead := ChunkSize;
+        if FS.Position + ToRead > FileSize then
+          ToRead := Integer(FileSize - FS.Position);
+        SetLength(Plain, ToRead);
+        PlainLen := FS.Read(Plain[0], ToRead);
+        if PlainLen <= 0 then Break;
+        SetLength(Plain, PlainLen);
+        Cipher := AKey.EncryptChunk(Plain, FS.Position - PlainLen, NonceBase);
+        Hdr := JsonNew;
+        try
+          JsonPutStr(Hdr, 'cmd', CMD_CHUNK);
+          JsonPutStr(Hdr, 'path', Rel);
+          JsonPutInt(Hdr, 'offset', FS.Position - PlainLen);
+          JsonPutInt(Hdr, 'plainLen', PlainLen);
+          WriteDataFrame(IO, Hdr, Cipher);
+        finally
+          Hdr.Free;
+        end;
+        Inc(Sent, PlainLen);
+        Inc(Chunks);
+        if (GetTickCount - LastLogTick >= 250) or (Sent >= FileSize) then
+        begin
+          LastLogTick := GetTickCount;
+          ShareLog('RETRP', '发送中', Rel, Sent, Sha,
+            Format('客户端=%s 块=%d 偏移=%d 本块=%d 已发/总量=%s/%s 进度=%.1f%% 加密=AES-256-GCM',
+              [APeer, Chunks, FS.Position - PlainLen, PlainLen,
+               FormatBytes(Sent), FormatBytes(FileSize),
+               Sent * 100.0 / MaxI64(1, FileSize)]));
+        end;
       end;
     end;
 
@@ -699,10 +864,15 @@ begin
     finally
       Hdr.Free;
     end;
-    ShareLog('RETR', '成功', Rel, FileSize, Sha,
-      Format('客户端=%s 下载完成 相对路径="%s" 物理路径=%s 发送=%s/%s 块数=%d 耗时=%d ms 平均速率=%s',
-        [APeer, Rel, Full, FormatBytes(Sent), FormatBytes(FileSize), Chunks,
-         GetTickCount - T0, FormatSpeed(Sent * 1000.0 / (GetTickCount - T0 + 1))]));
+    if Probe then
+      ShareLog('RETR', '探测', Rel, FileSize, Sha,
+        Format('客户端=%s 探测元数据（不传输数据） 相对路径="%s" 物理路径=%s 大小=%s 分块=%d 字节',
+          [APeer, Rel, Full, FormatBytes(FileSize), ChunkSize]))
+    else
+      ShareLog('RETR', '成功', Rel, FileSize, Sha,
+        Format('客户端=%s 下载完成 相对路径="%s" 物理路径=%s 发送=%s/%s 块数=%d 耗时=%d ms 平均速率=%s',
+          [APeer, Rel, Full, FormatBytes(Sent), FormatBytes(FileSize), Chunks,
+           GetTickCount - T0, FormatSpeed(Sent * 1000.0 / (GetTickCount - T0 + 1))]));
   except
     on E: Exception do
     begin
@@ -716,16 +886,14 @@ begin
     end;
   end;
   if FS <> nil then FS.Free;
-  Key.Free;
 end;
 
 { ---- STOR：客户端上传（AES-256-GCM 分块加密，先写临时文件再原子改名） ---- }
-procedure HandleStor(IO: TD7IO; const ARoots: TShareRoots; const APassword, APeer: string;
-  const ASalt: TBytes; AReq: TJSONObject);
+procedure HandleStor(IO: TD7IO; const ARoots: TShareRoots; AKey: TAesGcmKey;
+  const APeer: string; AReq: TJSONObject);
 var
   Rel, Full, Sha, NonceB64, TmpPath, Parent, Cmd, GotSha: string;
   Size, Done, Offset, PlainLen: Int64;
-  Key: TAesGcmKey;
   NonceBase, Plain: TBytes;
   FS: TFileStream;
   Hdr, J: TJSONObject;
@@ -736,7 +904,6 @@ var
   RootIdx: Integer;
   SubRel: string;
 begin
-  Key := nil;
   FS := nil;
   TmpPath := '';
   Rel := '';
@@ -824,8 +991,9 @@ begin
         Exit;
       end;
 
-      Key := TAesGcmKey.CreateFromPassword(APassword, ASalt);
-      TmpPath := Full + '.~sharetmp';
+      // V0.14：复用会话级密钥（AUTH_OK 时派生一次）
+      // V0.14：临时文件按线程唯一，避免两个并发上传同一目标时互相覆盖
+      TmpPath := Full + '.~sharetmp.' + IntToHex(GetCurrentThreadId, 8);
       if FileExists(TmpPath) then DeleteFile(TmpPath);
       FS := TFileStream.Create(TmpPath, fmCreate);
       ChunkSize := GSettings.ChunkSize;
@@ -859,7 +1027,7 @@ begin
             PlainLen := JsonInt(J, 'plainLen', -1);
             if (Offset <> Done) or (PlainLen < 0) or (PlainLen > 4 * 1024 * 1024) then
               raise Exception.Create('Bad chunk offset');
-            if not Key.DecryptChunk(Frame.Payload, Offset, NonceBase, Plain) then
+            if not AKey.DecryptChunk(Frame.Payload, Offset, NonceBase, Plain) then
               raise Exception.Create('Chunk auth failed');
             if Int64(Length(Plain)) <> PlainLen then
               raise Exception.Create('Chunk length mismatch');
@@ -958,7 +1126,6 @@ begin
       except
       end;
     end;
-    Key.Free;
   end;
 end;
 
@@ -1277,6 +1444,7 @@ var
   SaltHex, Cmd, Digest, Peer, EndReason: string;
   Frame: TRecvFrame;
   J, Resp: TJSONObject;
+  SessionKey: TAesGcmKey;
   Authed: Boolean;
   Roots: TShareRoots;
   T0: DWORD;
@@ -1293,6 +1461,19 @@ begin
     Exit;
   end;
 
+  if not ShareSessEnter then
+  begin
+    ShareLog('CONNECT', '拒绝', '', 0, '',
+      Format('客户端=%s 尝试接入，但并发共享会话已达上限（%d），已断开',
+        [Peer, MAX_SHARE_SESSIONS]), llWarn);
+    try
+      AContext.Connection.Disconnect;
+    except
+    end;
+    Exit;
+  end;
+
+  try
   T0 := GetTickCount;
   CmdCount := 0;
   EndReason := '';
@@ -1301,6 +1482,7 @@ begin
       [Peer, Length(Roots), RootsCaption(Roots), SharePermsText(ShareEffectivePerms)]));
 
   IO := TD7IO.Create(AContext.Connection.IOHandler);
+  SessionKey := nil;
   Salt := CryptoRandomBytes(CNG_SALT_LEN);
   SaltHex := Base64FromBytes(Salt);
   Authed := False;
@@ -1344,8 +1526,8 @@ begin
           Digest := JsonStr(J, 'digest');
           if not SafeSameText(Digest, ShareAuthDigest(ShareKeyPassword, SaltHex)) then
           begin
-            // 认证失败节流：减缓暴力猜测口令的速度
-            Sleep(250);
+            // V0.14：认证失败按连续次数递增等待（250ms 起，封顶 3s），减缓暴力猜测口令
+            Sleep(RegisterAuthFailureMS);
             Resp := JsonNew;
             try
               JsonPutStr(Resp, 'cmd', CMD_AUTH_FAIL);
@@ -1360,6 +1542,9 @@ begin
             Break;
           end;
           Authed := True;
+          ResetAuthFailureCount;
+          // V0.14：认证通过后派生一次会话级 AES 密钥，供本次连接所有 RETR/STOR 复用
+          SessionKey := TAesGcmKey.CreateFromPassword(ShareKeyPassword, Salt);
           Resp := JsonNew;
           try
             JsonPutStr(Resp, 'cmd', CMD_AUTH_OK);
@@ -1399,10 +1584,10 @@ begin
                 [Peer, SharePermsText(ShareEffectivePerms)]), llWarn);
           end
           else
-            HandleRetr(IO, Roots, ShareKeyPassword, Peer, Salt, J);
+            HandleRetr(IO, Roots, SessionKey, Peer, J);
         end
         else if Cmd = CMD_STOR then
-          HandleStor(IO, Roots, ShareKeyPassword, Peer, Salt, J)
+          HandleStor(IO, Roots, SessionKey, Peer, J)
         else if Cmd = CMD_MKDIR then
           HandleMkdir(IO, Roots, Peer, J)
         else if Cmd = CMD_DELE then
@@ -1442,9 +1627,19 @@ begin
   except
   end;
   IO.Free;
+  SessionKey.Free;
   ShareLog('DISCONNECT', '会话结束', '', 0, '',
     Format('客户端=%s 原因=%s 已认证=%s 命令数=%d 会话时长=%d ms',
       [Peer, EndReason, YesNo(Authed), CmdCount, GetTickCount - T0]));
+  finally
+    ShareSessLeave;
+  end;
 end;
+
+initialization
+  ShareGuardLock := TCriticalSection.Create;
+
+finalization
+  ShareGuardLock.Free;
 
 end.

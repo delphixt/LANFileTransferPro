@@ -1,6 +1,6 @@
 unit uFrameUi;
 
-{ 界面与完成提示设置框架（V0.10：设置页树分支 + Frame 架构）
+{ 界面与完成提示设置框架（V0.11：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameUi.dfm 中创建。 }
 
 interface

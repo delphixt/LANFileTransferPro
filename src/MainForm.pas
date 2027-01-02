@@ -2,7 +2,7 @@ unit MainForm;
 
 { 主窗体：发送 / 接收 / 远端共享 / 运行日志 / 曲线 / 设置 + 菜单 + 状态栏
   设计期组件全部布置在 MainForm.dfm 中，代码不做任何界面控件创建（仅设值与刷新）。
-  V0.10：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
+  V0.11：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
   布置在 MainForm.dfm 中，控件全部设计期创建）；仅「接收保存目录」与「共享本地保存目录」
   使用 TInlineEdit，其余编辑框均为原生设计期控件；提示使用 StControls TStToast 设计期组件；
   共享会话支持多目录列表、重命名与递归删除非空目录。
@@ -47,7 +47,6 @@ type
     lblCryptoHint: TLabel;              // V0.8.1：加密统一在设置页配置的说明
     btnSend: TW11Button;
     btnStop: TW11Button;
-    btnShareSettings: TW11Button;
     pnlSendBody: TPanel;
     lblSendCols: TLabel;
     tvSend: TTreeView;
@@ -63,7 +62,6 @@ type
     chkEnableRecv: TW11CheckBox;
     lblSaveDir: TLabel;
     btnChooseDir: TW11Button;
-    btnBrowseShare: TW11Button;
     lvRecv: TListView;
     tvRecv: TTreeView;
     pnlRecvTree: TPanel;
@@ -195,7 +193,7 @@ type
     procedure pgcMainChange(Sender: TObject);
     procedure tmrChartTimer(Sender: TObject);
     procedure pbChartPaint(Sender: TObject);
-    { --- V0.10：InlineEdit 右键菜单（含常用目录） --- }
+    { --- V0.11：InlineEdit 右键菜单（含常用目录） --- }
     procedure inlndtSaveDirLabelContext(Sender: TObject; X, Y: Integer);
     procedure miSaveDirCommonClick(Sender: TObject);
   private
@@ -212,7 +210,7 @@ type
     FLastBarPct: Integer;
     FLocalIPs: string;
     FBrowseForm: TfrmBrowse;              // 嵌入「远端共享」页签的浏览窗体
-    { --- V0.10：设置页（左侧树状分支 + 右侧 Frame 框架） --- }
+    { --- V0.11：设置页（左侧树状分支 + 右侧 Frame 框架） --- }
     FSettingsFrames: array[0..6] of TFrame;
     FSettingsTreeReady: Boolean;
     FCurrentSettingsFrame: Integer;
@@ -312,7 +310,7 @@ type
     procedure RefreshLogList;
     procedure FillLogRow(Li: TListItem; const R: TLogRec);
     procedure ApplySendButtonsState;
-    procedure ApplyServiceState(AWhich: Integer = 0); // 0=两者 1=仅接收 2=仅网页
+    procedure ApplyServiceState(AWhich: Integer = 0; ASilent: Boolean = False); // 0=两者 1=仅接收 2=仅网页
     procedure MarkTabAlert(APage: TTabSheet; const AMark: string = '');
     procedure ShowToast(const AMsg: string; AKind: TStToastKind = tkInfo);
     procedure DoDonePrompt(const AMsg: string; AKind: TStToastKind);
@@ -425,7 +423,7 @@ end;
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
   Application.Title := APP_NAME + ' ' + APP_VERSION;
-  // V0.10：StControls TStToast 组件在 MainForm.dfm 设计期创建并配置，代码不再创建任何界面组件。
+  // V0.11：StControls TStToast 组件在 MainForm.dfm 设计期创建并配置，代码不再创建任何界面组件。
   LoadSettings;
   ApplyShareServer;
   // DFM 不再写死端口，启动时按设置初始化 Indy 的默认监听端口；
@@ -517,8 +515,14 @@ begin
   // frmBrowse 在 DPR 中于 MainForm 之后由 Application.CreateForm 创建，
   // 因此在 FormShow 时再嵌入，保证 MainForm 仍是主窗体且浏览窗体已就绪。
   if FBrowseForm = nil then EmbedBrowseForm;
-  { V0.7：服务按需启动，不再在 FormShow 自动 Active Indy 服务。
-    接收服务在进入接收页时启动，网页端在进入设置页时启动。 }
+  { V0.11：启动时自动开启接收服务与已配置的网页端，避免"程序无法连接"；
+    启动阶段的端口异常只写日志，不弹模态窗阻断主界面。 }
+  if not FMachineInfoLoaded then RefreshMachineInfo;
+  FillHostCombo;
+  if (GSettings.TcpPort >= 1) and (GSettings.TcpPort <= 65535) then
+    ApplyServiceState(1, True);
+  if GSettings.EnableWeb then
+    ApplyServiceState(2, True);
   FitStatusPanels;   // 按实际文本宽度分配状态栏各段，兼顾不截断与不浪费
 end;
 
@@ -638,7 +642,7 @@ begin
   FTaskLatest.Free;
 end;
 
-{ ---------------- V0.10：设置页（左侧树状分支 + 右侧 Frame 框架） ---------------- }
+{ ---------------- V0.11：设置页（左侧树状分支 + 右侧 Frame 框架） ---------------- }
 
 function TMainForm.AddSettingLeaf(AParent: TTreeNode;
   const ACaption: string; AIndex: Integer): TTreeNode;
@@ -837,6 +841,11 @@ begin
     finally
       cbxTarget.Items.EndUpdate;
     end;
+    // V0.11：始终提供 127.0.0.1 与当前本机 IP，避免历史地址过期导致无法连接
+    if cbxTarget.Items.IndexOf('127.0.0.1') < 0 then
+      cbxTarget.Items.Insert(0, '127.0.0.1');
+    if (FLocalIPs <> '') and (cbxTarget.Items.IndexOf(FLocalIPs) < 0) then
+      cbxTarget.Items.Insert(0, FLocalIPs);
     // 默认回填最近一次使用过的地址，用户可直接回车发送
     if (Trim(ComboText(cbxTarget)) = '') and (cbxTarget.Items.Count > 0) then
       SetComboText(cbxTarget, cbxTarget.Items[0]);
@@ -861,7 +870,7 @@ function TMainForm.ConfirmRunningGuard: Boolean;
 begin
   Result := not SendTaskRunning;
   if not Result then
-    MessageDlg('发送任务进行中，不能修改发送列表。请先停止或等待完成。',
+    CnMessageDlg('发送任务进行中，不能修改发送列表。请先停止或等待完成。',
       mtWarning, [mbOK], 0);
 end;
 
@@ -914,7 +923,7 @@ begin
   except
     on E: Exception do
     begin
-      MessageDlg('添加失败：' + E.Message, mtError, [mbOK], 0);
+      CnMessageDlg('添加失败：' + E.Message, mtError, [mbOK], 0);
       Exit;
     end;
   end;
@@ -957,11 +966,11 @@ begin
   if not ConfirmRunningGuard then Exit;
   if AddTaskRunning then
   begin
-    MessageDlg('正在后台枚举文件，请先点"停止"再清空列表。', mtWarning,
+    CnMessageDlg('正在后台枚举文件，请先点"停止"再清空列表。', mtWarning,
       [mbOK], 0);
     Exit;
   end;
-  if MessageDlg('确定清空全部待发送条目吗？', mtConfirmation,
+  if CnMessageDlg('确定清空全部待发送条目吗？', mtConfirmation,
     [mbYes, mbNo], 0) <> mrYes then Exit;
   GSendLock.Enter;
   try
@@ -981,7 +990,7 @@ var
 begin
   if SendTaskRunning then
   begin
-    MessageDlg('发送任务进行中，请在任务结束后重试。', mtWarning,
+    CnMessageDlg('发送任务进行中，请在任务结束后重试。', mtWarning,
       [mbOK], 0);
     Exit;
   end;
@@ -1097,7 +1106,7 @@ begin
   if SendTaskRunning then Exit;
   if AddTaskRunning then
   begin
-    MessageDlg('正在后台枚举文件，请等待枚举完成或点"停止"后再发送。',
+    CnMessageDlg('正在后台枚举文件，请等待枚举完成或点"停止"后再发送。',
       mtWarning, [mbOK], 0);
     Exit;
   end;
@@ -1105,18 +1114,18 @@ begin
   Port := StrToIntDef(edtTargetPort.Text, GSettings.TcpPort);
   if Host = '' then
   begin
-    MessageDlg('请填写接收端 IP 或主机名。', mtWarning, [mbOK], 0);
+    CnMessageDlg('请填写接收端 IP 或主机名。', mtWarning, [mbOK], 0);
     Exit;
   end;
   if (Port < 1) or (Port > 65535) then
   begin
-    MessageDlg('端口必须为 1~65535。', mtWarning, [mbOK], 0);
+    CnMessageDlg('端口必须为 1~65535。', mtWarning, [mbOK], 0);
     Exit;
   end;
   { V0.8.1：加密开关与密码统一取自设置页（GSettings），发送页不再单独配置。 }
   if GSettings.EnableCrypto and (GSettings.Password = '') then
   begin
-    MessageDlg('设置页已启用加密传输但未填写密码，请到设置页填写后再发送。',
+    CnMessageDlg('设置页已启用加密传输但未填写密码，请到设置页填写后再发送。',
       mtWarning, [mbOK], 0);
     Exit;
   end;
@@ -1180,7 +1189,7 @@ begin
   ApplyServiceState(2);
 end;
 
-procedure TMainForm.ApplyServiceState(AWhich: Integer);
+procedure TMainForm.ApplyServiceState(AWhich: Integer; ASilent: Boolean);
 var
   WantOn: Boolean;
 begin
@@ -1206,12 +1215,13 @@ begin
       LogSimple('SERVER', '失败', Format('接收服务启动失败（端口 %d）：%s。' +
         '常见原因：端口已被其他程序占用（如另一个 LANFileTransfer 实例）、' +
         '被安全软件拦截或需要管理员权限。',
-        [StrToIntDef(FFrameNet.edtTcpPort.Text, DEF_TCP_PORT), E.Message]));
-      MessageDlg(Format('接收服务启动失败（端口 %d 可能已被占用）：' + sLineBreak +
-        '%s' + sLineBreak + sLineBreak +
-        '请换一个端口（如 7879）或关闭占用该端口的程序后重试。',
-        [StrToIntDef(FFrameNet.edtTcpPort.Text, DEF_TCP_PORT), E.Message]),
-        mtError, [mbOK], 0);
+        [StrToIntDef(FFrameNet.edtTcpPort.Text, DEF_TCP_PORT), LocalizeNetError(E.Message)]));
+      if not ASilent then
+        CnMessageDlg(Format('接收服务启动失败（端口 %d 可能已被占用）：' + sLineBreak +
+          '%s' + sLineBreak + sLineBreak +
+          '请换一个端口（如 7879）或关闭占用该端口的程序后重试。',
+          [StrToIntDef(FFrameNet.edtTcpPort.Text, DEF_TCP_PORT), LocalizeNetError(E.Message)]),
+          mtError, [mbOK], 0);
     end;
   end;
 
@@ -1235,7 +1245,7 @@ begin
     begin
       chkEnableWeb.Checked := False;
       WantOn := False;
-      LogSimple('WEB', '失败', '网页服务启动失败: ' + E.Message);
+      LogSimple('WEB', '失败', '网页服务启动失败: ' + LocalizeNetError(E.Message));
     end;
   end;
   end;
@@ -1269,7 +1279,7 @@ begin
   SaveFromControls;
   if not ValidateSettings(Err) then
   begin
-    MessageDlg(Err, mtWarning, [mbOK], 0);
+    CnMessageDlg(Err, mtWarning, [mbOK], 0);
     Exit;
   end;
   SaveSettings;
@@ -1695,7 +1705,7 @@ begin
   else Exit;
 end;
 
-{ V0.10：统一使用 StControls TStToast 组件。
+{ V0.11：统一使用 StControls TStToast 组件。
   0 = TStToast 常驻轻提示（点击提示条/关闭按钮关闭，不自动消失，避免用户没看到）；
   1 = 弹窗 MessageBox（需手动点确定）。 }
 procedure TMainForm.ShowToast(const AMsg: string; AKind: TStToastKind);
@@ -1734,7 +1744,7 @@ begin
     else
       DlgType := mtInformation;
     end;
-    MessageDlg(AMsg, DlgType, [mbOK], 0);
+    CnMessageDlg(AMsg, DlgType, [mbOK], 0);
   end
   else if StToast <> nil then
     StToast.Persistent(AMsg, AKind);
@@ -1777,7 +1787,7 @@ begin
   ShowToast('已设置接收保存目录：' + Dir, tkSuccess);
 end;
 
-{ ---------------- V0.10：InlineEdit 标签态右键菜单（含常用目录） ---------------- }
+{ ---------------- V0.11：InlineEdit 标签态右键菜单（含常用目录） ---------------- }
 
 procedure TMainForm.CleanupEmptyPartDirs;
 var
@@ -2226,7 +2236,7 @@ begin
   FitStatusPanels; // 文本变化后按实际宽度分配，避免截断/大片空白
   ApplySendButtonsState;
 
-  { V0.10：空闲 300ms；发送/接收/远端共享进行中 100ms，保证状态栏与日志实时。
+  { V0.11：空闲 300ms；发送/接收/远端共享进行中 100ms，保证状态栏与日志实时。
     只在 interval 真的变化时才赋值，避免每次重置计时器。 }
   NewInterval := 300;
   if SendTaskRunning or AnySending or Scanning or (RecvActiveCount > 0) or
@@ -3219,7 +3229,7 @@ begin
   if APath = '' then Exit;
   if not AIsFolder and not TFile.Exists(APath) then
   begin
-    MessageDlg('文件不存在：' + APath, mtWarning, [mbOK], 0);
+    CnMessageDlg('文件不存在：' + APath, mtWarning, [mbOK], 0);
     Exit;
   end;
   ShellExecute(Handle, 'open', PChar(APath), nil, nil, SW_SHOWNORMAL);
@@ -3416,11 +3426,11 @@ begin
   if not Found then Exit;
   if Act then
   begin
-    MessageDlg('该会话正在接收，不能移除记录。', mtWarning,
+    CnMessageDlg('该会话正在接收，不能移除记录。', mtWarning,
       [mbOK], 0);
     Exit;
   end;
-  if MessageDlg('移除该接收记录？（已接收的文件不会被删除）', mtConfirmation,
+  if CnMessageDlg('移除该接收记录？（已接收的文件不会被删除）', mtConfirmation,
     [mbYes, mbNo], 0) <> mrYes then Exit;
   GRecvLock.Enter;
   try
@@ -3609,7 +3619,7 @@ begin
     ShowToast('没有可清空的已完成记录（正在进行中的会话会保留）。');
     Exit;
   end;
-  if MessageDlg(Format('清空 %d 条已完成接收记录？（已接收文件不会被删除）', [Inactive]),
+  if CnMessageDlg(Format('清空 %d 条已完成接收记录？（已接收文件不会被删除）', [Inactive]),
     mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
 
   IDs := TStringList.Create;
@@ -3748,8 +3758,8 @@ begin
     begin
       ShareLog('LISTEN', '启动失败', RootText, 0, '',
         Format('共享端口=%d 启动失败：%s: %s',
-          [GSettings.SharePort, E.ClassName, E.Message]), llError);
-      FFrameShare.SetShareStatus('当前状态：共享服务启动失败：' + E.Message);
+          [GSettings.SharePort, E.ClassName, LocalizeNetError(E.Message)]), llError);
+      FFrameShare.SetShareStatus('当前状态：共享服务启动失败：' + LocalizeNetError(E.Message));
     end;
   end;
 end;

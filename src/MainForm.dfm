@@ -110,16 +110,6 @@ object FrmMain: TMainForm
           TabOrder = 3
           OnClick = btnStopClick
         end
-        object btnShareSettings: TW11Button
-          Left = 870
-          Top = 6
-          Width = 110
-          Height = 27
-          Hint = #35774#32622#26412#26426#21482#35835#20849#20139#30446#24405#12289#35775#38382#21475#20196#19982#31471#21475#12290
-          Caption = #20849#20139#35774#32622'...'
-          TabOrder = 4
-          OnClick = miShareSettingsClick
-        end
       end
       object pnlSendBtns: TPanel
         Left = 0
@@ -303,6 +293,7 @@ object FrmMain: TMainForm
           Width = 110
           Height = 17
           Hint = #24320#21551'/'#20851#38381#20869#32622' TCP '#25509#25910#26381#21153#65307#21457#36865#19982#25509#25910#21487#21516#26102#36827#34892#12290
+          Checked = True
           Caption = #21551#29992#25509#25910#26381#21153
           TabOrder = 0
           OnClick = chkEnableRecvClick
@@ -348,16 +339,6 @@ object FrmMain: TMainForm
           Font.Name = 'Microsoft YaHei UI'
           Font.Style = [fsBold]
           ParentFont = False
-        end
-        object btnBrowseShare: TW11Button
-          Left = 800
-          Top = 40
-          Width = 180
-          Height = 27
-          Hint = #36830#25509#23545#26041#30340#20849#20139#31471#21475#65292#35748#35777#21518#27983#35272#24182#25361#36873#25991#20214#19979#36733#12290
-          Caption = #27983#35272#36828#31471#20849#20139'...'
-          TabOrder = 5
-          OnClick = miBrowseShareClick
         end
         object inlndtSaveDir: TInlineEdit
           Left = 232
@@ -950,7 +931,7 @@ object FrmMain: TMainForm
     end
   end
   object StToast: TStToast
-    Position = tpBottomRight
+    Position = tpActiveCenterBottom
     Duration = 4000
     MaxCount = 4
     ShowIcon = True

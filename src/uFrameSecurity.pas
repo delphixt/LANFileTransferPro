@@ -1,8 +1,9 @@
 unit uFrameSecurity;
 
-{ 安全设置框架（V0.10：设置页树分支 + Frame 架构）
+{ 安全设置框架（V0.11：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameSecurity.dfm 中创建；加密开关与密码显示联动迁入本 Frame。
-  口令框使用原生 TEdit + PasswordChar，点右侧按钮切换明文/掩码。 }
+  口令框统一 W11 风格：TW11PasswordBox 掩码态 + 设计期 TW11TextBox 明文态，
+  点右侧按钮切换两者可见性，不在代码中创建任何组件。 }
 
 interface
 
@@ -16,7 +17,8 @@ type
     lblPasswordDefault: TLabel;
     btnSetShowPwd: TW11Button;
     chkCryptoDefault: TW11CheckBox;
-    edtPasswordDefault: TEdit;
+    edtPasswordDefault: TW11PasswordBox;
+    edtPasswordPlain: TW11TextBox;
     lblPasswordUsage: TLabel;
     procedure chkCryptoDefaultClick(Sender: TObject);
     procedure btnSetShowPwdClick(Sender: TObject);
@@ -36,11 +38,13 @@ implementation
 procedure TFrameSecurity.ApplyEnabled;
 begin
   edtPasswordDefault.Enabled := chkCryptoDefault.Checked;
+  edtPasswordPlain.Enabled := chkCryptoDefault.Checked;
   btnSetShowPwd.Enabled := chkCryptoDefault.Checked;
-  if (not chkCryptoDefault.Checked) and (edtPasswordDefault.PasswordChar = #0) then
+  if not chkCryptoDefault.Checked then
   begin
-    edtPasswordDefault.PasswordChar := '*';
-    btnSetShowPwd.Caption := 'V';
+    edtPasswordDefault.Visible := True;
+    edtPasswordPlain.Visible := False;
+    btnSetShowPwd.Caption := '显示';
     btnSetShowPwd.Hint := '点击显示密码（按钮位于密码框右侧）';
   end;
 end;
@@ -52,30 +56,38 @@ end;
 
 procedure TFrameSecurity.btnSetShowPwdClick(Sender: TObject);
 begin
-  if edtPasswordDefault.PasswordChar = #0 then
+  if edtPasswordPlain.Visible then
   begin
-    edtPasswordDefault.PasswordChar := '*';
-    btnSetShowPwd.Caption := 'V';
+    edtPasswordDefault.Password := edtPasswordPlain.Text;
+    edtPasswordPlain.Visible := False;
+    edtPasswordDefault.Visible := True;
+    btnSetShowPwd.Caption := '显示';
     btnSetShowPwd.Hint := '点击显示密码（按钮位于密码框右侧）';
   end
   else
   begin
-    edtPasswordDefault.PasswordChar := #0;
-    btnSetShowPwd.Caption := 'H';
+    edtPasswordPlain.Text := edtPasswordDefault.Password;
+    edtPasswordDefault.Visible := False;
+    edtPasswordPlain.Visible := True;
+    btnSetShowPwd.Caption := '隐藏';
     btnSetShowPwd.Hint := '点击隐藏密码';
   end;
 end;
 
 procedure TFrameSecurity.LoadFromSettings;
 begin
-  edtPasswordDefault.Text := GSettings.Password;
+  edtPasswordDefault.Password := GSettings.Password;
+  edtPasswordPlain.Text := GSettings.Password;
   chkCryptoDefault.Checked := GSettings.EnableCrypto;
   ApplyEnabled;
 end;
 
 procedure TFrameSecurity.SaveToSettings;
 begin
-  GSettings.Password := edtPasswordDefault.Text;
+  if edtPasswordPlain.Visible then
+    GSettings.Password := edtPasswordPlain.Text
+  else
+    GSettings.Password := edtPasswordDefault.Password;
   GSettings.EnableCrypto := chkCryptoDefault.Checked;
 end;
 

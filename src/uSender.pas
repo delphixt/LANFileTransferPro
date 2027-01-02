@@ -183,7 +183,7 @@ begin
   except
     on E: Exception do
       LogSimple('CONNECT', 'Ê§°Ü', Format('Á¬½Ó %s:%d Ê§°Ü: %s',
-        [FHost, FPort, E.Message]));
+        [FHost, FPort, LocalizeNetError(E.Message)]));
   end;
 end;
 

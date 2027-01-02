@@ -80,7 +80,7 @@ object FrameShare: TFrameShare
       TabOrder = 4
       OnClick = btnRemoveShareRootClick
     end
-    object edtSharePass: TEdit
+    object edtSharePass: TW11PasswordBox
       Left = 130
       Top = 184
       Width = 300

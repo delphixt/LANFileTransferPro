@@ -1,6 +1,6 @@
 unit uFrameBandwidth;
 
-{ 带宽限制设置框架（V0.10：设置页树分支 + Frame 架构）
+{ 带宽限制设置框架（V0.11：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameBandwidth.dfm 中创建；限速联动逻辑迁入本 Frame。 }
 
 interface

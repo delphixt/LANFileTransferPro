@@ -1,6 +1,6 @@
 unit uFrameShare;
 
-{ 共享会话设置框架（V0.10：设置页树分支 + Frame 架构）
+{ 共享会话设置框架（V0.11：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameShare.dfm 中创建；共享目录增删与权限联动迁入本 Frame。
   「保存并生效」通过 OnSaveSettings 回调交给主窗体统一执行校验与持久化。 }
 
@@ -21,7 +21,7 @@ type
     lstShareRoots: TListBox;
     btnAddShareRoot: TW11Button;
     btnRemoveShareRoot: TW11Button;
-    edtSharePass: TEdit;
+    edtSharePass: TW11PasswordBox;
     grpSharePerms: TGroupBox;
     chkSharePermDownload: TW11CheckBox;
     chkSharePermUpload: TW11CheckBox;
@@ -81,7 +81,7 @@ begin
   if GSettings.SharePort < 1 then
     edtSharePort.Text := IntToStr(DEF_SHARE_PORT);
   FillShareRootsList;
-  edtSharePass.Text := GSettings.SharePassword;
+  edtSharePass.Password := GSettings.SharePassword;
   chkSharePermDownload.Checked := True;
   chkSharePermUpload.Checked := (P and SHARE_PERM_UPLOAD) <> 0;
   chkSharePermOverwrite.Checked := (P and SHARE_PERM_OVERWRITE) <> 0;
@@ -105,7 +105,7 @@ begin
       RootVals[I] := ExcludeTrailingPathDelimiter(ExpandFileName(RootVals[I]));
   end;
   SetShareRootsArray(RootVals);
-  GSettings.SharePassword := edtSharePass.Text;
+  GSettings.SharePassword := edtSharePass.Password;
   GSettings.SharePerms := SHARE_PERM_DOWNLOAD;
   if chkSharePermUpload.Checked then
     GSettings.SharePerms := GSettings.SharePerms or SHARE_PERM_UPLOAD;
@@ -132,7 +132,7 @@ begin
   Norm := ExcludeTrailingPathDelimiter(ExpandFileName(Dir));
   if not DirectoryExists(Norm) then
   begin
-    MessageDlg('所选目录不存在：' + Dir, mtWarning, [mbOK], 0);
+    CnMessageDlg('所选目录不存在：' + Dir, mtWarning, [mbOK], 0);
     Exit;
   end;
   Found := False;
@@ -144,7 +144,7 @@ begin
     end;
   if Found then
   begin
-    MessageDlg('该目录已在共享目录列表中。', mtInformation, [mbOK], 0);
+    CnMessageDlg('该目录已在共享目录列表中。', mtInformation, [mbOK], 0);
     Exit;
   end;
   lstShareRoots.Items.Add(Norm);
@@ -154,7 +154,7 @@ procedure TFrameShare.btnRemoveShareRootClick(Sender: TObject);
 begin
   if lstShareRoots.ItemIndex < 0 then
   begin
-    MessageDlg('请先在列表中选择要移除的共享目录。', mtInformation, [mbOK], 0);
+    CnMessageDlg('请先在列表中选择要移除的共享目录。', mtInformation, [mbOK], 0);
     Exit;
   end;
   lstShareRoots.Items.Delete(lstShareRoots.ItemIndex);

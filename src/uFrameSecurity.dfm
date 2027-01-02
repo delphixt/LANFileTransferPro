@@ -22,12 +22,12 @@ object FrameSecurity: TFrameSecurity
       Caption = #20256#36755#23494#30721#65288#21152#23494#65289
     end
     object btnSetShowPwd: TW11Button
-      Left = 690
+      Left = 685
       Top = 51
-      Width = 23
-      Height = 22
+      Width = 48
+      Height = 25
       Hint = #28857#20987#26174#31034'/'#38544#34255#23494#30721#12290
-      Caption = 'V'
+      Caption = #26174#31034
       TabOrder = 2
       OnClick = btnSetShowPwdClick
     end
@@ -41,12 +41,20 @@ object FrameSecurity: TFrameSecurity
       TabOrder = 0
       OnClick = chkCryptoDefaultClick
     end
-    object edtPasswordDefault: TEdit
+    object edtPasswordDefault: TW11PasswordBox
       Left = 132
       Top = 52
       Width = 545
       Height = 25
-      PasswordChar = '*'
+      Hint = #40664#35748#21152#23494#23494#30721#65307#20004#31471#38656#19968#33268#12290
+      TabOrder = 1
+    end
+    object edtPasswordPlain: TW11TextBox
+      Left = 132
+      Top = 52
+      Width = 545
+      Height = 25
+      Visible = False
       Hint = #40664#35748#21152#23494#23494#30721#65307#20004#31471#38656#19968#33268#12290
       TabOrder = 1
     end

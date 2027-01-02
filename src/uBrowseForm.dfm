@@ -35,10 +35,10 @@ object frmBrowse: TfrmBrowse
     end
     object edtHost: TComboBox
       Left = 90
-      Top = 14
+      Top = 12
       Width = 160
-      Height = 21
-      ItemHeight = 13
+      Height = 25
+      ItemHeight = 17
       TabOrder = 0
       Text = '127.0.0.1'
     end
@@ -64,15 +64,14 @@ object frmBrowse: TfrmBrowse
       Height = 17
       Caption = '访问口令'
     end
-    object edtPass: TEdit
+    object edtPass: TW11PasswordBox
       Left = 458
       Top = 12
       Width = 200
       Height = 25
-      PasswordChar = '*'
       TabOrder = 2
     end
-    object btnConnect: TButton
+    object btnConnect: TW11Button
       Left = 848
       Top = 12
       Width = 126
@@ -95,7 +94,7 @@ object frmBrowse: TfrmBrowse
       Height = 25
       TabOrder = 4
     end
-    object btnPickSave: TButton
+    object btnPickSave: TW11Button
       Left = 870
       Top = 50
       Width = 104
@@ -140,14 +139,16 @@ object frmBrowse: TfrmBrowse
       Caption = '当前文件'
     end
     object pbFileProgress: TW11ProgressBar
-    Anchors = [akLeft, akTop, akRight]      Left = 92
+    Anchors = [akLeft, akTop, akRight]
+    Left = 92
       Top = 4
       Width = 800
       Height = 18
       Max = 1000
     end
     object lblFilePct: TLabel
-    Anchors = [akTop, akRight]      Left = 900
+    Anchors = [akTop, akRight]
+    Left = 900
       Top = 4
       Width = 74
       Height = 18
@@ -169,14 +170,16 @@ object frmBrowse: TfrmBrowse
       Caption = '总进度'
     end
     object pbProgress: TW11ProgressBar
-    Anchors = [akLeft, akTop, akRight]      Left = 92
+    Anchors = [akLeft, akTop, akRight]
+    Left = 92
       Top = 26
       Width = 800
       Height = 18
       Max = 1000
     end
     object lblProgressPct: TLabel
-    Anchors = [akTop, akRight]      Left = 900
+    Anchors = [akTop, akRight]
+    Left = 900
       Top = 26
       Width = 74
       Height = 18
@@ -191,7 +194,8 @@ object frmBrowse: TfrmBrowse
       ParentFont = False
     end
     object lblStatus: TLabel
-    Anchors = [akLeft, akRight, akBottom]      Left = 16
+    Anchors = [akLeft, akRight, akBottom]
+    Left = 16
       Top = 52
       Width = 958
       Height = 34
@@ -199,8 +203,9 @@ object frmBrowse: TfrmBrowse
       Caption = '请输入共享方地址与口令，点击「连接并浏览」查看目录。'
       WordWrap = True
     end
-    object btnRefresh: TButton
-    Anchors = [akLeft, akBottom]      Left = 16
+    object btnRefresh: TW11Button
+    Anchors = [akLeft, akBottom]
+    Left = 16
       Top = 90
       Width = 72
       Height = 30
@@ -208,8 +213,9 @@ object frmBrowse: TfrmBrowse
       TabOrder = 0
       OnClick = btnRefreshClick
     end
-    object btnUpload: TButton
-    Anchors = [akLeft, akBottom]      Left = 96
+    object btnUpload: TW11Button
+    Anchors = [akLeft, akBottom]
+    Left = 96
       Top = 90
       Width = 96
       Height = 30
@@ -217,8 +223,9 @@ object frmBrowse: TfrmBrowse
       TabOrder = 1
       OnClick = btnUploadClick
     end
-    object btnMkdir: TButton
-    Anchors = [akLeft, akBottom]      Left = 200
+    object btnMkdir: TW11Button
+    Anchors = [akLeft, akBottom]
+    Left = 200
       Top = 90
       Width = 96
       Height = 30
@@ -226,8 +233,9 @@ object frmBrowse: TfrmBrowse
       TabOrder = 2
       OnClick = btnMkdirClick
     end
-    object btnRename: TButton
-    Anchors = [akLeft, akBottom]      Left = 304
+    object btnRename: TW11Button
+    Anchors = [akLeft, akBottom]
+    Left = 304
       Top = 90
       Width = 96
       Height = 30
@@ -235,8 +243,9 @@ object frmBrowse: TfrmBrowse
       TabOrder = 3
       OnClick = btnRenameClick
     end
-    object btnDelete: TButton
-    Anchors = [akLeft, akBottom]      Left = 408
+    object btnDelete: TW11Button
+    Anchors = [akLeft, akBottom]
+    Left = 408
       Top = 90
       Width = 72
       Height = 30
@@ -244,8 +253,9 @@ object frmBrowse: TfrmBrowse
       TabOrder = 4
       OnClick = btnDeleteClick
     end
-    object btnStop: TButton
-    Anchors = [akLeft, akBottom]      Left = 492
+    object btnStop: TW11Button
+    Anchors = [akLeft, akBottom]
+    Left = 492
       Top = 90
       Width = 72
       Height = 30
@@ -254,8 +264,9 @@ object frmBrowse: TfrmBrowse
       TabOrder = 5
       OnClick = btnStopClick
     end
-    object btnDownload: TButton
-    Anchors = [akRight, akBottom]      Left = 760
+    object btnDownload: TW11Button
+    Anchors = [akRight, akBottom]
+    Left = 760
       Top = 90
       Width = 110
       Height = 30
@@ -263,8 +274,9 @@ object frmBrowse: TfrmBrowse
       TabOrder = 6
       OnClick = btnDownloadClick
     end
-    object btnDisconnect: TButton
-    Anchors = [akRight, akBottom]      Left = 878
+    object btnDisconnect: TW11Button
+    Anchors = [akRight, akBottom]
+    Left = 878
       Top = 90
       Width = 96
       Height = 30

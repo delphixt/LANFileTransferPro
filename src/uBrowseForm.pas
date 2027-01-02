@@ -1,18 +1,18 @@
 unit uBrowseForm;
 
-{ 方案 B：远端共享浏览与选择性接收窗体（V0.10，接收端主动连接共享方）
+{ 方案 B：远端共享浏览与选择性接收窗体（V0.11，接收端主动连接共享方）
   权限由共享方授权：基础只读（浏览/下载），可选上传、覆盖、新建目录、删除。
   顶部/树/底部三段面板均在 uBrowseForm.dfm 设计期创建，避免缩放时控件重叠；
   底部同时显示「当前文件」与「总进度」两条进度条及右侧百分比；
   三态复选框使用 1 基 StateImages 映射（空框/对勾/横线），折叠不改变勾选状态；
-  接收/上传支持停止按钮与共享端关闭/断连提示；所有编辑框均为 TInlineEdit。
+  接收/上传支持停止按钮与共享端关闭/断连提示；仅「本地保存目录」为 TInlineEdit，其余输入控件统一 W11Components 风格。
   所有网络与文件操作在后台线程执行，通过 Synchronize 回到主线程刷新界面。 }
 
 interface
 
 uses
   Windows, SysUtils, Classes, Controls, ExtCtrls, Forms, StdCtrls, ComCtrls,
-  Dialogs, FileCtrl, SyncObjs, Graphics, ImgList, Menus, W11Range, W11Edits, IdException,
+  Dialogs, FileCtrl, SyncObjs, Graphics, ImgList, Menus, W11Range, W11Edits, W11Buttons, IdException,
   InlineEdit_vcl, uD7Compat, uModels, uShareSession, uShareClient, uLog;
 
 type
@@ -91,11 +91,11 @@ type
     lblPort: TLabel;
     edtPort: TW11TextBox;
     lblPass: TLabel;
-    edtPass: TEdit;
-    btnConnect: TButton;
+    edtPass: TW11PasswordBox;
+    btnConnect: TW11Button;
     lblSave: TLabel;
     edtSaveDir: TInlineEdit;
-    btnPickSave: TButton;
+    btnPickSave: TW11Button;
     tvFiles: TTreeView;
     pnlBottom: TPanel;
     lblFileCap: TLabel;
@@ -105,14 +105,14 @@ type
     pbProgress: TW11ProgressBar;
     lblProgressPct: TLabel;
     lblStatus: TLabel;
-    btnRefresh: TButton;
-    btnUpload: TButton;
-    btnMkdir: TButton;
-    btnRename: TButton;
-    btnDelete: TButton;
-    btnStop: TButton;
-    btnDownload: TButton;
-    btnDisconnect: TButton;
+    btnRefresh: TW11Button;
+    btnUpload: TW11Button;
+    btnMkdir: TW11Button;
+    btnRename: TW11Button;
+    btnDelete: TW11Button;
+    btnStop: TW11Button;
+    btnDownload: TW11Button;
+    btnDisconnect: TW11Button;
     ilChecks: TImageList;
     pmBrowse: TPopupMenu;
     miReceive: TMenuItem;
@@ -565,7 +565,9 @@ begin
       on E: EIdException do
       begin
         FConnLost := True;
-        FErr := '共享方已关闭共享或连接已断开，请重新连接后再试。';
+        FErr := LocalizeNetError(E.Message);
+        if Pos('共享', FErr) = 0 then
+          FErr := '共享方已关闭共享或连接已断开，请重新连接后再试（' + FErr + '）。';
       end;
       on E: Exception do
       begin
@@ -573,8 +575,11 @@ begin
         if (Pos('Connection', FErr) > 0) or (Pos('Socket', FErr) > 0) then
         begin
           FConnLost := True;
-          FErr := '共享方已关闭共享或连接已断开，请重新连接后再试。';
-        end;
+          FErr := '共享方已关闭共享或连接已断开，请重新连接后再试（' +
+            LocalizeNetError(FErr) + '）。';
+        end
+        else
+          FErr := LocalizeNetError(FErr);
       end;
     end;
   finally
@@ -593,7 +598,7 @@ begin
   if Assigned(FOnShareDone) then
     FOnShareDone(AMsg, AKind)
   else
-    MessageDlg(AMsg, mtInformation, [mbOK], 0);
+    CnMessageDlg(AMsg, mtInformation, [mbOK], 0);
 end;
 
 procedure TfrmBrowse.FormCreate(Sender: TObject);
@@ -716,7 +721,7 @@ procedure TfrmBrowse.StartBrowse(const AHost: string; APort: Integer;
 begin
   edtHost.Text := AHost;
   edtPort.Text := IntToStr(APort);
-  edtPass.Text := APassword;
+  edtPass.Password := APassword;
   btnConnectClick(nil);
 end;
 
@@ -726,7 +731,7 @@ var
   Port: Integer;
 begin
   Host := Trim(edtHost.Text);
-  Pass := edtPass.Text;
+  Pass := edtPass.Password;
   Port := StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT);
   FActiveWork := bwConnectRoot;
   FCanStop := False;
@@ -743,16 +748,16 @@ var
 begin
   if FBusy then Exit;
   Host := Trim(edtHost.Text);
-  Pass := edtPass.Text;
+  Pass := edtPass.Password;
   Port := StrToIntDef(Trim(edtPort.Text), -1);
   if (Host = '') or (Port < 1) or (Port > 65535) then
   begin
-    MessageDlg('请输入有效的共享方 IP 与端口。', mtWarning, [mbOK], 0);
+    CnMessageDlg('请输入有效的共享方 IP 与端口。', mtWarning, [mbOK], 0);
     Exit;
   end;
   if Pass = '' then
   begin
-    MessageDlg('请输入共享访问口令。', mtWarning, [mbOK], 0);
+    CnMessageDlg('请输入共享访问口令。', mtWarning, [mbOK], 0);
     Exit;
   end;
   FConnected := False;
@@ -773,7 +778,7 @@ begin
   if FBusy then Exit;
   if not FConnected then
   begin
-    MessageDlg('请先连接共享方后再刷新。', mtInformation, [mbOK], 0);
+    CnMessageDlg('请先连接共享方后再刷新。', mtInformation, [mbOK], 0);
     Exit;
   end;
   FPendingNote := '';
@@ -823,7 +828,7 @@ begin
   SetBusy(True);
   lblStatus.Caption := '正在读取目录: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwListDir, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, D^.RelPath, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password, D^.RelPath, '');
   FThread.Resume;
 end;
 
@@ -1136,12 +1141,12 @@ begin
   if FBusy then Exit;
   if not FConnected then
   begin
-    MessageDlg('请先连接共享方。', mtInformation, [mbOK], 0);
+    CnMessageDlg('请先连接共享方。', mtInformation, [mbOK], 0);
     Exit;
   end;
   if (FPerms and SHARE_PERM_DOWNLOAD) = 0 then
   begin
-    MessageDlg('共享方未授予下载（接收）权限。', mtWarning, [mbOK], 0);
+    CnMessageDlg('共享方未授予下载（接收）权限。', mtWarning, [mbOK], 0);
     Exit;
   end;
   if not CheckSaveDir(SaveDir) then Exit;
@@ -1150,7 +1155,7 @@ begin
   if Items.Count = 0 then
   begin
     Items.Free;
-    MessageDlg('请先勾选需要接收的文件或目录。', mtWarning, [mbOK], 0);
+    CnMessageDlg('请先勾选需要接收的文件或目录。', mtWarning, [mbOK], 0);
     Exit;
   end;
   StartDownload(Items, SaveDir);
@@ -1166,7 +1171,7 @@ begin
   if not FConnected then Exit;
   if (FPerms and SHARE_PERM_UPLOAD) = 0 then
   begin
-    MessageDlg('共享方未授予上传权限。', mtWarning, [mbOK], 0);
+    CnMessageDlg('共享方未授予上传权限。', mtWarning, [mbOK], 0);
     Exit;
   end;
   // 上传文件对话框 dlgUpload 已在设计期 DFM 创建
@@ -1188,7 +1193,7 @@ begin
     ResetBars;
     lblStatus.Caption := '正在上传: ' + ExtractFileName(LocalFile);
     FThread := TBrowseThread.Create(Self, bwUpload, Trim(edtHost.Text),
-      StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
+      StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password,
       Rel, '', nil, LocalFile);
     FThread.Resume;
   except
@@ -1196,7 +1201,7 @@ begin
     begin
       FCanStop := False;
       SetBusy(False);
-      MessageDlg('上传失败: ' + E.Message, mtError, [mbOK], 0);
+      CnMessageDlg('上传失败: ' + E.Message, mtError, [mbOK], 0);
     end;
   end;
 end;
@@ -1226,7 +1231,7 @@ begin
      (Pos('<', Name) > 0) or (Pos('>', Name) > 0) or (Pos('|', Name) > 0) or
      (Name = '.') or (Name = '..') then
   begin
-    MessageDlg('文件夹名称不能包含 \ / : * ? " < > |，也不能是 . 或 ..。',
+    CnMessageDlg('文件夹名称不能包含 \ / : * ? " < > |，也不能是 . 或 ..。',
       mtWarning, [mbOK], 0);
     Exit;
   end;
@@ -1245,7 +1250,7 @@ begin
   ResetBars;
   lblStatus.Caption := '正在新建文件夹: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwMkdir, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password, Rel, '');
   FThread.Resume;
 end;
 
@@ -1258,7 +1263,7 @@ begin
   Node := tvFiles.Selected;
   if Node = nil then
   begin
-    MessageDlg('请先选中要删除的文件或目录。', mtInformation, [mbOK], 0);
+    CnMessageDlg('请先选中要删除的文件或目录。', mtInformation, [mbOK], 0);
     Exit;
   end;
   DeleteNode(Node);
@@ -1273,7 +1278,7 @@ begin
   Node := tvFiles.Selected;
   if Node = nil then
   begin
-    MessageDlg('请先选中要重命名的文件或目录。', mtInformation, [mbOK], 0);
+    CnMessageDlg('请先选中要重命名的文件或目录。', mtInformation, [mbOK], 0);
     Exit;
   end;
   RenameNode(Node);
@@ -1505,13 +1510,13 @@ begin
   Dir := Trim(edtSaveDir.Text);
   if Dir = '' then
   begin
-    MessageDlg('请先选择一个存在的本地保存目录。', mtWarning, [mbOK], 0);
+    CnMessageDlg('请先选择一个存在的本地保存目录。', mtWarning, [mbOK], 0);
     Exit;
   end;
   Dir := ExcludeTrailingPathDelimiter(ExpandFileName(Dir));
   if (Dir = '') or (not DirectoryExists(Dir)) then
   begin
-    MessageDlg('请先选择一个存在的本地保存目录。', mtWarning, [mbOK], 0);
+    CnMessageDlg('请先选择一个存在的本地保存目录。', mtWarning, [mbOK], 0);
     Exit;
   end;
   ASaveDir := Dir;
@@ -1526,7 +1531,7 @@ begin
   ResetBars;
   lblStatus.Caption := Format('准备接收 %d 项...', [AItems.Count]);
   FThread := TBrowseThread.Create(Self, bwDownload, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password,
     '', ASaveDir, AItems);
   FThread.Resume;
 end;
@@ -1540,17 +1545,17 @@ begin
   if FBusy then Exit;
   if not FConnected then
   begin
-    MessageDlg('请先连接共享方。', mtInformation, [mbOK], 0);
+    CnMessageDlg('请先连接共享方。', mtInformation, [mbOK], 0);
     Exit;
   end;
   if (FPerms and SHARE_PERM_DOWNLOAD) = 0 then
   begin
-    MessageDlg('共享方未授予下载（接收）权限。', mtWarning, [mbOK], 0);
+    CnMessageDlg('共享方未授予下载（接收）权限。', mtWarning, [mbOK], 0);
     Exit;
   end;
   if (ANode = nil) or (ANode.Data = nil) then
   begin
-    MessageDlg('请先选中要接收的文件或目录。', mtInformation, [mbOK], 0);
+    CnMessageDlg('请先选中要接收的文件或目录。', mtInformation, [mbOK], 0);
     Exit;
   end;
   D := PNodeData(ANode.Data);
@@ -1563,7 +1568,7 @@ begin
       CollectChecked(ANode, Items);
       if Items.Count = 0 then
       begin
-        MessageDlg('请先勾选需要接收的文件或目录。', mtWarning, [mbOK], 0);
+        CnMessageDlg('请先勾选需要接收的文件或目录。', mtWarning, [mbOK], 0);
         Items.Free;
         Exit;
       end;
@@ -1612,12 +1617,12 @@ begin
   D := PNodeData(ANode.Data);
   if D^.RelPath = '' then
   begin
-    MessageDlg('不能重命名共享根目录。', mtWarning, [mbOK], 0);
+    CnMessageDlg('不能重命名共享根目录。', mtWarning, [mbOK], 0);
     Exit;
   end;
   if (FPerms and SHARE_PERM_RENAME) = 0 then
   begin
-    MessageDlg('共享方未授予重命名权限。', mtWarning, [mbOK], 0);
+    CnMessageDlg('共享方未授予重命名权限。', mtWarning, [mbOK], 0);
     Exit;
   end;
   CurName := D^.RelPath;
@@ -1630,7 +1635,7 @@ begin
   if (NewName = '') or (NewName = CurName) then Exit;
   if not ValidEntryName(NewName) then
   begin
-    MessageDlg('名称不能包含 \ / : * ? " < > |，不能以空格或点结尾，也不能是保留设备名。',
+    CnMessageDlg('名称不能包含 \ / : * ? " < > |，不能以空格或点结尾，也不能是保留设备名。',
       mtWarning, [mbOK], 0);
     Exit;
   end;
@@ -1640,7 +1645,7 @@ begin
   ResetBars;
   lblStatus.Caption := '正在重命名: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwRename, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password,
     D^.RelPath, '', nil, '', NewName);
   FThread.Resume;
 end;
@@ -1654,18 +1659,18 @@ begin
   if not FConnected then Exit;
   if (ANode = nil) or (ANode.Data = nil) then
   begin
-    MessageDlg('请先选中要删除的文件或目录。', mtInformation, [mbOK], 0);
+    CnMessageDlg('请先选中要删除的文件或目录。', mtInformation, [mbOK], 0);
     Exit;
   end;
   D := PNodeData(ANode.Data);
   if D^.RelPath = '' then
   begin
-    MessageDlg('不能删除共享根目录。', mtWarning, [mbOK], 0);
+    CnMessageDlg('不能删除共享根目录。', mtWarning, [mbOK], 0);
     Exit;
   end;
   if (FPerms and SHARE_PERM_DELETE) = 0 then
   begin
-    MessageDlg('共享方未授予删除权限。', mtWarning, [mbOK], 0);
+    CnMessageDlg('共享方未授予删除权限。', mtWarning, [mbOK], 0);
     Exit;
   end;
   Rel := D^.RelPath;
@@ -1673,7 +1678,7 @@ begin
     Msg := Format('确定要删除远端目录 [%s] 及其中的全部文件与子目录吗？', [Rel])
   else
     Msg := Format('确定要删除远端文件 [%s] 吗？', [Rel]);
-  if MessageDlg(Msg + #13#10 + '此操作不可撤销。', mtConfirmation,
+  if CnMessageDlg(Msg + #13#10 + '此操作不可撤销。', mtConfirmation,
      [mbYes, mbNo], 0) <> mrYes then Exit;
   FActiveWork := bwDelete;
   FCanStop := False;
@@ -1681,7 +1686,7 @@ begin
   ResetBars;
   lblStatus.Caption := '正在删除: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwDelete, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Password, Rel, '');
   FThread.Resume;
 end;
 

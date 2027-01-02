@@ -1,6 +1,6 @@
 unit uFrameInfo;
 
-{ 本机信息框架（V0.10：设置页树分支 + Frame 架构）
+{ 本机信息框架（V0.11：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameInfo.dfm 中创建；信息采集、提示刷新、复制与常用目录
   右键菜单逻辑全部迁入本 Frame，Toast 通过 OnToast 回调交给主窗体统一显示。 }
 

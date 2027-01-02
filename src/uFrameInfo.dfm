@@ -121,6 +121,7 @@ object FrameInfo: TFrameInfo
       Width = 610
       Height = 25
       Hint = #35745#31639#26426#21517#13#10#21151#33021#65306#26412#26426#22312#32593#32476#20013#30340#26631#35782#21517#31216#65292#25509#25910#31471#21487#29992#23427#23450#20301#26412#26426
+      ReadOnly = True
       TabOrder = 0
     end
     object edtOS: TW11TextBox
@@ -129,6 +130,7 @@ object FrameInfo: TFrameInfo
       Width = 610
       Height = 25
       Hint = #25805#20316#31995#32479#13#10#21151#33021#65306#26412#26426' Windows '#29256#26412#12289#20869#37096#29256#26412#21495#19982#31995#32479#26550#26500
+      ReadOnly = True
       TabOrder = 1
     end
     object edtUser: TW11TextBox
@@ -137,6 +139,7 @@ object FrameInfo: TFrameInfo
       Width = 610
       Height = 25
       Hint = #24403#21069#29992#25143#13#10#21151#33021#65306#24403#21069#30331#24405' Windows '#30340#36134#25143#21517#31216
+      ReadOnly = True
       TabOrder = 2
     end
     object cbxCPU: TW11ComboBox
@@ -157,6 +160,7 @@ object FrameInfo: TFrameInfo
       Width = 610
       Height = 25
       Hint = #29289#29702#20869#23384#13#10#21151#33021#65306#26412#26426#24050#23433#35013#20869#23384#65288'RAM'#65289#24635#23481#37327
+      ReadOnly = True
       TabOrder = 4
     end
     object cbxIP: TW11ComboBox
@@ -213,6 +217,7 @@ object FrameInfo: TFrameInfo
       Width = 610
       Height = 25
       Hint = #30417#21548#31471#21475#13#10#21151#33021#65306#25509#25910#26381#21153' TCP '#31471#21475#19982#32593#39029#26725#25509' HTTP '#31471#21475
+      ReadOnly = True
       TabOrder = 9
     end
     object edtWebUrl: TW11TextBox
@@ -221,6 +226,7 @@ object FrameInfo: TFrameInfo
       Width = 610
       Height = 25
       Hint = #32593#39029#22320#22336#13#10#21151#33021#65306#27983#35272#22120#25171#24320#27492#22320#22336#21487#35775#38382#32593#39029#31471#65288#38656#21551#29992#32593#39029#26725#25509#65289
+      ReadOnly = True
       TabOrder = 10
       OnMouseDown = edtInfoMouseDown
     end

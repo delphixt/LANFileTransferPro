@@ -11,7 +11,8 @@ unit uD7Compat;
 interface
 
 uses
-  Windows, SysUtils, Classes, Contnrs, ComCtrls, StrUtils, CnSHA2, CnBase64, CnCRC32, IdGlobal;
+  Windows, SysUtils, Classes, Contnrs, ComCtrls, StrUtils, Dialogs,
+  CnSHA2, CnBase64, CnCRC32, IdGlobal;
 
 type
   TBytes = IdGlobal.TIdBytes;
@@ -38,6 +39,14 @@ type
   end;
 
   THashProgressProc = procedure(ADoneBytes: Int64);
+
+{ 中文提示窗：D7 原生 MessageDlg 的标题/按钮固定为英文（Warning/OK/Yes/No），
+  改用 Win32 MessageBox，标题与按钮随中文系统显示（确定/是/否/取消），
+  且不在代码中创建任何 VCL 可视化组件。 }
+function CnMessageDlg(const AMsg: string; AType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: Integer = 0): Integer;
+{ Indy / 底层套接字英文异常转中文，避免向用户弹出英文提示 }
+function LocalizeNetError(const AErr: string): string;
 
 { ---- String / UTF-8 / Base64 / CRC32 / SHA-256 ---- }
 function Utf8Bytes(const S: string): TBytes;
@@ -1494,6 +1503,67 @@ begin
     FValues[Idx] := AValue
   else
     Add(AKey, AValue);
+end;
+
+function CnMessageDlg(const AMsg: string; AType: TMsgDlgType;
+  AButtons: TMsgDlgButtons; AHelpCtx: Integer): Integer;
+var
+  Flags, Res: Integer;
+  Caption: string;
+begin
+  Flags := MB_APPLMODAL;
+  case AType of
+    mtWarning:     begin Flags := Flags or MB_ICONWARNING;     Caption := '网驿 - 警告'; end;
+    mtError:       begin Flags := Flags or MB_ICONERROR;       Caption := '网驿 - 错误'; end;
+    mtInformation: begin Flags := Flags or MB_ICONINFORMATION; Caption := '网驿 - 提示'; end;
+    mtConfirmation:begin Flags := Flags or MB_ICONQUESTION;    Caption := '网驿 - 确认'; end;
+  else
+    Caption := '网驿 - 提示';
+  end;
+  if mbYes in AButtons then
+    Flags := Flags or MB_YESNO
+  else if mbOK in AButtons then
+    Flags := Flags or MB_OK;
+  Res := MessageBox(0, PChar(AMsg), PChar(Caption), Flags);
+  { 与 VCL Forms.mrYes(6)/mrNo(7)/mrCancel(2)/mrOK(1) 保持一致，
+    避免兼容单元依赖 Forms 引发控制台测试循环引用 }
+  case Res of
+    IDYES:    Result := 6;
+    IDNO:     Result := 7;
+    IDCANCEL: Result := 2;
+  else
+    Result := 1;
+  end;
+end;
+
+function LocalizeNetError(const AErr: string): string;
+var
+  L: string;
+begin
+  L := LowerCase(AErr);
+  if (Pos('10061', L) > 0) or (Pos('connection refused', L) > 0) then
+    Result := '连接被拒绝（目标主机未开启接收服务、端口不对或被防火墙拦截，错误码 10061）'
+  else if (Pos('10060', L) > 0) or (Pos('connection timed out', L) > 0) then
+    Result := '连接超时（目标主机不可达或被防火墙拦截，错误码 10060）'
+  else if (Pos('10054', L) > 0) or (Pos('connection reset by peer', L) > 0) then
+    Result := '连接被对方重置（对方关闭了程序或网络中断，错误码 10054）'
+  else if (Pos('10048', L) > 0) or (Pos('address already in use', L) > 0) then
+    Result := '端口已被其他程序占用，请更换端口后重试（错误码 10048）'
+  else if (Pos('10013', L) > 0) or (Pos('permission denied', L) > 0) then
+    Result := '系统拒绝访问该端口，请以管理员身份运行或更换端口（错误码 10013）'
+  else if (Pos('connection closed gracefully', L) > 0) then
+    Result := '连接已被对方正常关闭'
+  else if (Pos('host not found', L) > 0) or (Pos('getaddrinfo', L) > 0) or
+          (Pos('name or service not known', L) > 0) then
+    Result := '无法解析目标主机地址，请检查 IP 是否填写正确'
+  else if (Pos('read timeout', L) > 0) or (Pos('timed out', L) > 0) then
+    Result := '等待对方响应超时，请检查网络或对方程序状态'
+  else if (Pos('socket error', L) > 0) then
+    Result := '网络套接字错误：' + AErr
+  else if (AErr <> '') and (Ord(AErr[1]) < 128) then
+    Result := '网络或协议异常：' + AErr
+  else
+    Result := AErr;
 end;
 
 end.

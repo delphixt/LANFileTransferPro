@@ -29,7 +29,7 @@ object FrameNet: TFrameNet
       Hint = #32593#39029#31471' HTTP '#31471#21475#65307#40664#35748' 8090'#12290
       Caption = #32593#39029#31471#31471#21475#65306
     end
-    object edtTcpPort: TInlineEdit
+    object edtTcpPort: TW11TextBox
       Left = 132
       Top = 28
       Width = 70
@@ -38,7 +38,7 @@ object FrameNet: TFrameNet
       TabOrder = 0
       Text = '7878'
     end
-    object edtWebPort: TInlineEdit
+    object edtWebPort: TW11TextBox
       Left = 342
       Top = 28
       Width = 70
@@ -80,7 +80,7 @@ object FrameNet: TFrameNet
       Hint = #20998#22359#19982#37325#35797#35828#26126#12290
       Caption = #27599#22359' 1024 KB'#65307#22359#36234#22823#21534#21520#36234#39640#12289#20869#23384#19982#37325#20256#20195#20215#36234#22823#65288'64KB-32MB'#65289
     end
-    object edtChunkSize: TInlineEdit
+    object edtChunkSize: TW11TextBox
       Left = 132
       Top = 28
       Width = 70
@@ -89,7 +89,7 @@ object FrameNet: TFrameNet
       TabOrder = 0
       Text = '1024'
     end
-    object edtRetryCount: TInlineEdit
+    object edtRetryCount: TW11TextBox
       Left = 342
       Top = 28
       Width = 70

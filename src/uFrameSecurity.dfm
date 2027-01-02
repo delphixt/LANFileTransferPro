@@ -8,8 +8,8 @@ object FrameSecurity: TFrameSecurity
   object grpSecurity: TGroupBox
     Left = 12
     Top = 12
-    Width = 470
-    Height = 90
+    Width = 740
+    Height = 160
     Hint = #23433#20840#35774#32622#12290
     Caption = #23433#20840#35774#32622
     TabOrder = 2
@@ -22,7 +22,7 @@ object FrameSecurity: TFrameSecurity
       Caption = #20256#36755#23494#30721#65288#21152#23494#65289
     end
     object btnSetShowPwd: TW11Button
-      Left = 418
+      Left = 690
       Top = 51
       Width = 23
       Height = 22
@@ -41,13 +41,23 @@ object FrameSecurity: TFrameSecurity
       TabOrder = 0
       OnClick = chkCryptoDefaultClick
     end
-    object edtPasswordDefault: TInlineEdit
+    object edtPasswordDefault: TEdit
       Left = 132
       Top = 52
-      Width = 280
+      Width = 545
       Height = 25
+      PasswordChar = '*'
       Hint = #40664#35748#21152#23494#23494#30721#65307#20004#31471#38656#19968#33268#12290
       TabOrder = 1
+    end
+    object lblPasswordUsage: TLabel
+      Left = 16
+      Top = 86
+      Width = 708
+      Height = 62
+      AutoSize = False
+      Caption = #29992#36884#65306#24120#35268#21457#36865#47#25509#25910#30340#36830#25509#21475#20196#35748#35777#65307#21551#29992#23494#23494#26102#20316#20026' AES-256-GCM '#23494#38051#28351#30001#21306#21046#24230#65307#32593#39029#26725#25509#19979#36733#47#19978#20256#35774#32622#20063#38656#27492#21475#20196#12290#20004#31471#24517#39045#19968#33268#65307#36828#31471#20849#20139#21478#29992#20849#20139#35775#38382#21475#20196#12290
+      WordWrap = True
     end
   end
 end

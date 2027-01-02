@@ -42,7 +42,7 @@ object FrameShare: TFrameShare
       Caption = #21551#29992#20849#20139#20250#35805#26381#21153
       TabOrder = 0
     end
-    object edtSharePort: TInlineEdit
+    object edtSharePort: TW11TextBox
       Left = 130
       Top = 54
       Width = 90
@@ -80,7 +80,7 @@ object FrameShare: TFrameShare
       TabOrder = 4
       OnClick = btnRemoveShareRootClick
     end
-    object edtSharePass: TInlineEdit
+    object edtSharePass: TEdit
       Left = 130
       Top = 184
       Width = 300

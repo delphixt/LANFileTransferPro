@@ -1265,11 +1265,11 @@ var
 begin
   Peer := AContext.Binding.PeerIP + ':' + IntToStr(AContext.Binding.PeerPort);
   Roots := LoadShareRoots;
-  if (Length(Roots) = 0) or (GSettings.SharePassword = '') then
+  if (Length(Roots) = 0) or (ShareKeyPassword = '') then
   begin
     ShareLog('CONNECT', '拒绝', '', 0, '',
       Format('客户端=%s 尝试接入，但共享会话配置不完整（共享目录数=%d 口令长度=%d），已断开',
-        [Peer, Length(Roots), Length(GSettings.SharePassword)]), llWarn);
+        [Peer, Length(Roots), Length(ShareKeyPassword)]), llWarn);
     AContext.Connection.Disconnect;
     Exit;
   end;
@@ -1323,7 +1323,7 @@ begin
             Break;
           end;
           Digest := JsonStr(J, 'digest');
-          if not SafeSameText(Digest, ShareAuthDigest(GSettings.SharePassword, SaltHex)) then
+          if not SafeSameText(Digest, ShareAuthDigest(ShareKeyPassword, SaltHex)) then
           begin
             // 认证失败节流：减缓暴力猜测口令的速度
             Sleep(250);
@@ -1380,10 +1380,10 @@ begin
                 [Peer, SharePermsText(ShareEffectivePerms)]), llWarn);
           end
           else
-            HandleRetr(IO, Roots, GSettings.SharePassword, Peer, Salt, J);
+            HandleRetr(IO, Roots, ShareKeyPassword, Peer, Salt, J);
         end
         else if Cmd = CMD_STOR then
-          HandleStor(IO, Roots, GSettings.SharePassword, Peer, Salt, J)
+          HandleStor(IO, Roots, ShareKeyPassword, Peer, Salt, J)
         else if Cmd = CMD_MKDIR then
           HandleMkdir(IO, Roots, Peer, J)
         else if Cmd = CMD_DELE then

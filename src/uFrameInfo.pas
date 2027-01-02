@@ -1,6 +1,6 @@
 unit uFrameInfo;
 
-{ 本机信息框架（V1.0：设置页树分支 + Frame 架构）
+{ 本机信息框架（V0.10：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameInfo.dfm 中创建；信息采集、提示刷新、复制与常用目录
   右键菜单逻辑全部迁入本 Frame，Toast 通过 OnToast 回调交给主窗体统一显示。 }
 
@@ -9,7 +9,7 @@ interface
 uses
   Windows, SysUtils, Classes, Graphics, Controls, Forms, Dialogs, StdCtrls,
   Menus, Clipbrd, ShellAPI,
-  W11Buttons, W11Edits, W11Lists, InlineEdit_vcl,
+  W11Buttons, W11Edits, W11Lists,
   uModels, uMachineInfo, uD7Compat, StToastManager;
 
 type
@@ -28,17 +28,17 @@ type
     lblGatewayCap: TLabel;
     lblListenCap: TLabel;
     lblWebUrlCap: TLabel;
-    edtHostName: TInlineEdit;
-    edtOS: TInlineEdit;
-    edtUser: TInlineEdit;
+    edtHostName: TW11TextBox;
+    edtOS: TW11TextBox;
+    edtUser: TW11TextBox;
     cbxCPU: TW11ComboBox;
-    edtMem: TInlineEdit;
+    edtMem: TW11TextBox;
     cbxIP: TW11ComboBox;
     cbxMAC: TW11ComboBox;
     cbxMask: TW11ComboBox;
     cbxGateway: TW11ComboBox;
-    edtListen: TInlineEdit;
-    edtWebUrl: TInlineEdit;
+    edtListen: TW11TextBox;
+    edtWebUrl: TW11TextBox;
     btnCopyAllInfo: TW11Button;
     pmInfoCopy: TPopupMenu;
     miCopyInfoItem: TMenuItem;
@@ -60,7 +60,6 @@ type
       Shift: TShiftState; X, Y: Integer);
     procedure edtInfoClick(Sender: TObject);
     procedure cbxInfoKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure edtWebUrlLabelContext(Sender: TObject; X, Y: Integer);
     procedure btnCopyAllInfoClick(Sender: TObject);
     procedure miCopyInfoItemClick(Sender: TObject);
     procedure miCopyInfoAllClick(Sender: TObject);
@@ -152,18 +151,23 @@ end;
 
 procedure TFrameInfo.edtInfoMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
+var
+  P: TPoint;
 begin
   edtInfoClick(Sender);
+  { edtWebUrl 为 TW11TextBox，右键弹出常用目录/复制菜单 }
+  if (Button = mbRight) and (Sender = edtWebUrl) and (pmInfoUrl <> nil) then
+  begin
+    P := ClientToScreen(Point(X, Y));
+    pmInfoUrl.Popup(P.X, P.Y);
+  end;
 end;
 
 procedure TFrameInfo.edtInfoClick(Sender: TObject);
 begin
   // 信息展示框：单击进入编辑态并全选文本，方便用户自行 Ctrl+C；绝不自动写剪贴板。
-  if Sender is TInlineEdit then
-  begin
-    TInlineEdit(Sender).BeginEdit;
-    TInlineEdit(Sender).SelectAll;
-  end;
+  if Sender is TCustomEdit then
+    TCustomEdit(Sender).SelectAll;
 end;
 
 { 只读信息下拉框：TComboBox 无 ReadOnly 属性，采用设计期原生 csDropDown 样式，
@@ -266,7 +270,7 @@ end;
 procedure TFrameInfo.miCopyInfoItemClick(Sender: TObject);
 var
   Combo: TW11ComboBox;
-  EditCtl: TInlineEdit;
+  EditCtl: TW11TextBox;
 begin
   if pmInfoCopy.PopupComponent is TW11ComboBox then
   begin
@@ -276,9 +280,9 @@ begin
     Clipboard.AsText := Combo.Items[Combo.ItemIndex];
     DoToast('已复制：' + Combo.Items[Combo.ItemIndex]);
   end
-  else if pmInfoCopy.PopupComponent is TInlineEdit then
+  else if pmInfoCopy.PopupComponent is TW11TextBox then
   begin
-    EditCtl := TInlineEdit(pmInfoCopy.PopupComponent);
+    EditCtl := TW11TextBox(pmInfoCopy.PopupComponent);
     Clipboard.AsText := EditCtl.Text;
     DoToast('已复制：' + EditCtl.Text);
   end;
@@ -317,15 +321,6 @@ begin
     SL.Free;
   end;
   DoToast('本机信息已复制到剪贴板。');
-end;
-
-procedure TFrameInfo.edtWebUrlLabelContext(Sender: TObject; X, Y: Integer);
-var
-  P: TPoint;
-begin
-  if pmInfoUrl = nil then Exit;
-  P := edtWebUrl.ClientToScreen(Point(X, Y));
-  pmInfoUrl.Popup(P.X, P.Y);
 end;
 
 procedure TFrameInfo.miInfoCopyUrlClick(Sender: TObject);

@@ -8,7 +8,7 @@ object FrameInfo: TFrameInfo
   object grpInfo: TGroupBox
     Left = 12
     Top = 12
-    Width = 470
+    Width = 740
     Height = 401
     Hint = 
       #26412#26426#20449#24687#13#10#21151#33021#65306#35745#31639#26426#21517#12289#25805#20316#31995#32479#12289#24403#21069#29992#25143#12289#22788#29702#22120#12289#29289#29702#20869#23384#12289#26412#26426' IP'#12289'MAC '#22320#22336#12289#23376#32593#25513#30721#12289#40664#35748#32593#20851#12289#30417#21548#31471#21475#12289#32593#39029#22320 +
@@ -18,48 +18,54 @@ object FrameInfo: TFrameInfo
     object lblHostNameCap: TLabel
       Left = 12
       Top = 24
-      Width = 60
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #35745#31639#26426#21517#13#10#21151#33021#65306#26412#26426#22312#32593#32476#20013#30340#26631#35782#21517#31216#65292#25509#25910#31471#21487#29992#23427#23450#20301#26412#26426
       Caption = #35745#31639#26426#21517#65306
     end
     object lblOSCap: TLabel
       Left = 12
       Top = 54
-      Width = 60
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #25805#20316#31995#32479#13#10#21151#33021#65306#26412#26426' Windows '#29256#26412#12289#20869#37096#29256#26412#21495#19982#31995#32479#26550#26500
       Caption = #25805#20316#31995#32479#65306
     end
     object lblUserCap: TLabel
       Left = 12
       Top = 84
-      Width = 60
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #24403#21069#29992#25143#13#10#21151#33021#65306#24403#21069#30331#24405' Windows '#30340#36134#25143#21517#31216
       Caption = #24403#21069#29992#25143#65306
     end
     object lblCPUCap: TLabel
       Left = 12
       Top = 114
-      Width = 48
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #22788#29702#22120#13#10#21151#33021#65306'CPU '#22411#21495#19982#26680#24515#25968#37327#65307#21516#22411#21495#22810#26680#24050#21512#24182#65292#23637#24320#19979#25289#26597#30475#20840#37096
       Caption = #22788#29702#22120#65306
     end
     object lblMemCap: TLabel
       Left = 12
       Top = 144
-      Width = 60
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #29289#29702#20869#23384#13#10#21151#33021#65306#26412#26426#24050#23433#35013#20869#23384#65288'RAM'#65289#24635#23481#37327
       Caption = #29289#29702#20869#23384#65306
     end
     object lblIPCap: TLabel
       Left = 12
       Top = 174
-      Width = 51
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #26412#26426' IP'#13#10#21151#33021#65306#25152#26377#27963#21160#32593#21345#30340' IPv4 '#22320#22336#65307#22810#32593#21345#23637#24320#19979#25289#26597#30475#20840#37096
       Caption = #26412#26426' IP'#65306
       OnDblClick = lblIPCapDblClick
@@ -67,71 +73,76 @@ object FrameInfo: TFrameInfo
     object lblMACCap: TLabel
       Left = 12
       Top = 204
-      Width = 68
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = 'MAC '#22320#22336#13#10#21151#33021#65306#21508#32593#21345#30340#29289#29702#30828#20214#22320#22336#65307#22810#32593#21345#23637#24320#19979#25289#26597#30475#20840#37096
       Caption = 'MAC '#22320#22336#65306
     end
     object lblMaskCap: TLabel
       Left = 12
       Top = 234
-      Width = 60
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #23376#32593#25513#30721#13#10#21151#33021#65306#21508#32593#21345' IPv4 '#22320#22336#23545#24212#30340#23376#32593#25513#30721
       Caption = #23376#32593#25513#30721#65306
     end
     object lblGatewayCap: TLabel
       Left = 12
       Top = 264
-      Width = 60
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #40664#35748#32593#20851#13#10#21151#33021#65306#21508#32593#21345#37197#32622#30340#40664#35748#32593#20851#22320#22336
       Caption = #40664#35748#32593#20851#65306
     end
     object lblListenCap: TLabel
       Left = 12
       Top = 294
-      Width = 60
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #30417#21548#31471#21475#13#10#21151#33021#65306#25509#25910#26381#21153' TCP '#31471#21475#19982#32593#39029#26725#25509' HTTP '#31471#21475
       Caption = #30417#21548#31471#21475#65306
     end
     object lblWebUrlCap: TLabel
       Left = 12
       Top = 324
-      Width = 60
+      Width = 88
       Height = 17
+      AutoSize = False
       Hint = #32593#39029#22320#22336#13#10#21151#33021#65306#27983#35272#22120#25171#24320#27492#22320#22336#21487#35775#38382#32593#39029#31471#65288#38656#21551#29992#32593#39029#26725#25509#65289
       Caption = #32593#39029#22320#22336#65306
     end
-    object edtHostName: TInlineEdit
-      Left = 108
+    object edtHostName: TW11TextBox
+      Left = 116
       Top = 21
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #35745#31639#26426#21517#13#10#21151#33021#65306#26412#26426#22312#32593#32476#20013#30340#26631#35782#21517#31216#65292#25509#25910#31471#21487#29992#23427#23450#20301#26412#26426
-        TabOrder = 0
+      TabOrder = 0
     end
-    object edtOS: TInlineEdit
-      Left = 108
+    object edtOS: TW11TextBox
+      Left = 116
       Top = 51
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #25805#20316#31995#32479#13#10#21151#33021#65306#26412#26426' Windows '#29256#26412#12289#20869#37096#29256#26412#21495#19982#31995#32479#26550#26500
-        TabOrder = 1
+      TabOrder = 1
     end
-    object edtUser: TInlineEdit
-      Left = 108
+    object edtUser: TW11TextBox
+      Left = 116
       Top = 81
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #24403#21069#29992#25143#13#10#21151#33021#65306#24403#21069#30331#24405' Windows '#30340#36134#25143#21517#31216
-        TabOrder = 2
+      TabOrder = 2
     end
     object cbxCPU: TW11ComboBox
-      Left = 108
+      Left = 116
       Top = 111
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #22788#29702#22120#13#10#21151#33021#65306'CPU '#22411#21495#19982#26680#24515#25968#37327#65307#21516#22411#21495#22810#26680#24050#21512#24182#65292#23637#24320#19979#25289#26597#30475#20840#37096
       PopupMenu = pmInfoCopy
@@ -140,18 +151,18 @@ object FrameInfo: TFrameInfo
       TabOrder = 3
       OnKeyDown = cbxInfoKeyDown
     end
-    object edtMem: TInlineEdit
-      Left = 108
+    object edtMem: TW11TextBox
+      Left = 116
       Top = 141
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #29289#29702#20869#23384#13#10#21151#33021#65306#26412#26426#24050#23433#35013#20869#23384#65288'RAM'#65289#24635#23481#37327
-        TabOrder = 4
+      TabOrder = 4
     end
     object cbxIP: TW11ComboBox
-      Left = 108
+      Left = 116
       Top = 171
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #26412#26426' IP'#13#10#21151#33021#65306#25152#26377#27963#21160#32593#21345#30340' IPv4 '#22320#22336#65307#22810#32593#21345#23637#24320#19979#25289#26597#30475#20840#37096
       PopupMenu = pmInfoCopy
@@ -161,9 +172,9 @@ object FrameInfo: TFrameInfo
       OnKeyDown = cbxInfoKeyDown
     end
     object cbxMAC: TW11ComboBox
-      Left = 108
+      Left = 116
       Top = 201
-      Width = 350
+      Width = 610
       Height = 25
       Hint = 'MAC '#22320#22336#13#10#21151#33021#65306#21508#32593#21345#30340#29289#29702#30828#20214#22320#22336#65307#22810#32593#21345#23637#24320#19979#25289#26597#30475#20840#37096
       PopupMenu = pmInfoCopy
@@ -173,9 +184,9 @@ object FrameInfo: TFrameInfo
       OnKeyDown = cbxInfoKeyDown
     end
     object cbxMask: TW11ComboBox
-      Left = 108
+      Left = 116
       Top = 231
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #23376#32593#25513#30721#13#10#21151#33021#65306#21508#32593#21345' IPv4 '#22320#22336#23545#24212#30340#23376#32593#25513#30721
       PopupMenu = pmInfoCopy
@@ -185,9 +196,9 @@ object FrameInfo: TFrameInfo
       OnKeyDown = cbxInfoKeyDown
     end
     object cbxGateway: TW11ComboBox
-      Left = 108
+      Left = 116
       Top = 261
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #40664#35748#32593#20851#13#10#21151#33021#65306#21508#32593#21345#37197#32622#30340#40664#35748#32593#20851#22320#22336
       PopupMenu = pmInfoCopy
@@ -196,28 +207,25 @@ object FrameInfo: TFrameInfo
       TabOrder = 8
       OnKeyDown = cbxInfoKeyDown
     end
-    object edtListen: TInlineEdit
-      Left = 108
+    object edtListen: TW11TextBox
+      Left = 116
       Top = 291
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #30417#21548#31471#21475#13#10#21151#33021#65306#25509#25910#26381#21153' TCP '#31471#21475#19982#32593#39029#26725#25509' HTTP '#31471#21475
-        TabOrder = 9
+      TabOrder = 9
     end
-    object edtWebUrl: TInlineEdit
-      Left = 108
+    object edtWebUrl: TW11TextBox
+      Left = 116
       Top = 321
-      Width = 350
+      Width = 610
       Height = 25
       Hint = #32593#39029#22320#22336#13#10#21151#33021#65306#27983#35272#22120#25171#24320#27492#22320#22336#21487#35775#38382#32593#39029#31471#65288#38656#21551#29992#32593#39029#26725#25509#65289
-      Text = 'edtWebUrl'
-      OnLabelContext = edtWebUrlLabelContext
       TabOrder = 10
-      TabStop = True
-      OnClick = edtInfoClick
+      OnMouseDown = edtInfoMouseDown
     end
     object btnCopyAllInfo: TW11Button
-      Left = 276
+      Left = 546
       Top = 360
       Width = 180
       Height = 26

@@ -81,7 +81,7 @@ object FrmMain: TMainForm
           PlaceholderText = '192.168.1.100'
           TabOrder = 0
         end
-        object edtTargetPort: TInlineEdit
+        object edtTargetPort: TW11TextBox
           Left = 360
           Top = 8
           Width = 56
@@ -754,6 +754,9 @@ object FrmMain: TMainForm
       end
       item
         Width = 135
+      end
+      item
+        Width = 150
       end>
   end
   object mmMain: TMainMenu
@@ -860,7 +863,7 @@ object FrmMain: TMainForm
     Top = 72
   end
   object tmrRefresh: TTimer
-    Interval = 200
+    Interval = 100
     OnTimer = tmrRefreshTimer
     Left = 920
     Top = 8

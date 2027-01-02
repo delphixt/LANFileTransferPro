@@ -1,6 +1,6 @@
 unit uBrowseForm;
 
-{ 方案 B：远端共享浏览与选择性接收窗体（V1.0，接收端主动连接共享方）
+{ 方案 B：远端共享浏览与选择性接收窗体（V0.10，接收端主动连接共享方）
   权限由共享方授权：基础只读（浏览/下载），可选上传、覆盖、新建目录、删除。
   顶部/树/底部三段面板均在 uBrowseForm.dfm 设计期创建，避免缩放时控件重叠；
   底部同时显示「当前文件」与「总进度」两条进度条及右侧百分比；
@@ -12,8 +12,8 @@ interface
 
 uses
   Windows, SysUtils, Classes, Controls, ExtCtrls, Forms, StdCtrls, ComCtrls,
-  Dialogs, FileCtrl, SyncObjs, Graphics, ImgList, Menus, W11Range, IdException,
-  InlineEdit_vcl, uD7Compat, uModels, uShareSession, uShareClient, uInlinePwd;
+  Dialogs, FileCtrl, SyncObjs, Graphics, ImgList, Menus, W11Range, W11Edits, IdException,
+  InlineEdit_vcl, uD7Compat, uModels, uShareSession, uShareClient, uLog;
 
 type
   PNodeData = ^TNodeData;
@@ -25,6 +25,9 @@ type
   end;
 
   TBrowseWork = (bwConnectRoot, bwListDir, bwDownload, bwUpload, bwMkdir, bwDelete, bwRename);
+
+  TShareNoticeKind = (snInfo, snSuccess, snWarning, snError);
+  TShareDoneEvent = procedure(const AMsg: string; AKind: TShareNoticeKind) of object;
 
   TDownloadFile = record
     Rel: string;
@@ -54,7 +57,7 @@ type
     FGrandDone, FGrandTotal, FBaseDone: Int64;
     FFiles: TDownloadFileArray;
     FFileCount, FCurIndex: Integer;
-    FLastSyncTick, FSpeedTick: DWORD;
+    FLastSyncTick, FSpeedTick, FLogTick: DWORD;
     FSpeedBytes: Int64;
     FSpeedBps: Double;
     FCancelRequested: Boolean;
@@ -86,9 +89,9 @@ type
     lblHost: TLabel;
     edtHost: TComboBox;
     lblPort: TLabel;
-    edtPort: TInlineEdit;
+    edtPort: TW11TextBox;
     lblPass: TLabel;
-    edtPass: TInlineEdit;
+    edtPass: TEdit;
     btnConnect: TButton;
     lblSave: TLabel;
     edtSaveDir: TInlineEdit;
@@ -129,7 +132,6 @@ type
     dlgUpload: TOpenDialog;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
-    procedure edtPassCommit(Sender: TObject; const NewText: string);
     procedure btnConnectClick(Sender: TObject);
     procedure btnPickSaveClick(Sender: TObject);
     procedure btnDownloadClick(Sender: TObject);
@@ -168,6 +170,8 @@ type
     FThread: TBrowseThread;
     FActiveWork: TBrowseWork;
     FCanStop: Boolean;
+    FOnShareDone: TShareDoneEvent;
+    procedure DoShareDone(const AMsg: string; AKind: TShareNoticeKind);
     procedure SetBusy(AValue: Boolean);
     procedure ApplyPermButtons;
     procedure FillHostCombo;
@@ -201,6 +205,7 @@ type
     procedure RenameNode(ANode: TTreeNode);
     procedure DeleteNode(ANode: TTreeNode);
     procedure ReceiveNode(ANode: TTreeNode);
+    property OnShareDone: TShareDoneEvent read FOnShareDone write FOnShareDone;
   end;
 
 var
@@ -399,6 +404,17 @@ begin
   if (FDone >= FTotal) or (NowTick - FLastSyncTick >= 60) then
   begin
     FLastSyncTick := NowTick;
+    SetShareProgress(FCurFile, FGrandDone, FGrandTotal, True);
+    if (NowTick - FLogTick >= 1000) or (FDone >= FTotal) then
+    begin
+      FLogTick := NowTick;
+      LogSimple('SHAREP', '传输中',
+        Format('共享文件=%s 当前 %s/%s 总进度 %s/%s 速度=%s 接收限速=%dKB/s 发送限速=%dKB/s 分块=%dKB 重试=%d 加密=AES-256-GCM',
+          [FCurFile, FormatBytes(FDone), FormatBytes(FTotal),
+           FormatBytes(FGrandDone), FormatBytes(FGrandTotal),
+           FormatSpeed(FSpeedBps), GSettings.RecvLimitKB, GSettings.SendLimitKB,
+           GSettings.ChunkSize div 1024, GSettings.RetryCount]));
+    end;
     Synchronize(SyncProgress);
   end;
 end;
@@ -447,7 +463,8 @@ var
   I, P: Integer;
   Rel, Val, Flag, SizeText: string;
 begin
-  Client := TShareClient.Create(FHost, FPort, FPassword);
+  FLogTick := 0;
+  Client := TShareClient.Create(FHost, FPort, ShareKeyPassword(FPassword));
   try
     try
       Client.Connect;
@@ -562,6 +579,7 @@ begin
     end;
   finally
     SetShareSpeedBps(0);
+    SetShareProgress('', 0, 0, False);
     try Client.Quit; except end;
     Client.Free;
   end;
@@ -569,6 +587,14 @@ begin
 end;
 
 { ---------------- TfrmBrowse ---------------- }
+
+procedure TfrmBrowse.DoShareDone(const AMsg: string; AKind: TShareNoticeKind);
+begin
+  if Assigned(FOnShareDone) then
+    FOnShareDone(AMsg, AKind)
+  else
+    MessageDlg(AMsg, mtInformation, [mbOK], 0);
+end;
 
 procedure TfrmBrowse.FormCreate(Sender: TObject);
 begin
@@ -584,7 +610,6 @@ begin
   // 图像列表组件 ilChecks 已在设计期 DFM 创建，这里仅填充 1 基映射的四张复选位图。
   AddCheckImages(ilChecks);
   tvFiles.StateImages := ilChecks;
-  InitInlinePassword(edtPass, edtPassCommit);
   pbFileProgress.Max := 1000;
   pbFileProgress.Position := 0;
   lblFilePct.Caption := '0.0%';
@@ -616,11 +641,6 @@ begin
     FThread.Terminate;
     FThread := nil; // 线程结束时会自释放
   end;
-end;
-
-procedure TfrmBrowse.edtPassCommit(Sender: TObject; const NewText: string);
-begin
-  SetInlinePassword(edtPass, NewText);
 end;
 
 procedure TfrmBrowse.FillHostCombo;
@@ -696,7 +716,7 @@ procedure TfrmBrowse.StartBrowse(const AHost: string; APort: Integer;
 begin
   edtHost.Text := AHost;
   edtPort.Text := IntToStr(APort);
-  SetInlinePassword(edtPass, APassword);
+  edtPass.Text := APassword;
   btnConnectClick(nil);
 end;
 
@@ -706,7 +726,7 @@ var
   Port: Integer;
 begin
   Host := Trim(edtHost.Text);
-  Pass := GetInlinePassword(edtPass);
+  Pass := edtPass.Text;
   Port := StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT);
   FActiveWork := bwConnectRoot;
   FCanStop := False;
@@ -723,7 +743,7 @@ var
 begin
   if FBusy then Exit;
   Host := Trim(edtHost.Text);
-  Pass := GetInlinePassword(edtPass);
+  Pass := edtPass.Text;
   Port := StrToIntDef(Trim(edtPort.Text), -1);
   if (Host = '') or (Port < 1) or (Port > 65535) then
   begin
@@ -803,7 +823,7 @@ begin
   SetBusy(True);
   lblStatus.Caption := '正在读取目录: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwListDir, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass), D^.RelPath, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, D^.RelPath, '');
   FThread.Resume;
 end;
 
@@ -849,7 +869,7 @@ procedure TfrmBrowse.OnWorkProgress(const AFile: string; ADone, ATotal,
   ASpeedBps: Double);
 var
   Pct, FilePct: Double;
-  Prefix: string;
+  Prefix, LimitTxt: string;
 begin
   if ATotal > 0 then
     FilePct := ADone * 100.0 / ATotal
@@ -873,15 +893,26 @@ begin
     Prefix := '正在上传'
   else
     Prefix := '正在接收';
+  if FActiveWork = bwUpload then
+  begin
+    if GSettings.SendLimitKB > 0 then
+      LimitTxt := Format('限速 %dKB/s', [GSettings.SendLimitKB])
+    else
+      LimitTxt := '不限速';
+  end
+  else if GSettings.RecvLimitKB > 0 then
+    LimitTxt := Format('限速 %dKB/s', [GSettings.RecvLimitKB])
+  else
+    LimitTxt := '不限速';
   if AFileCount > 1 then
-    lblStatus.Caption := Format('%s (%d/%d): %s   %s / %s   速度 %s   总进度 %s / %s',
+    lblStatus.Caption := Format('%s (%d/%d): %s   %s / %s   速度 %s   总进度 %s / %s   %s   SHA-256校验',
       [Prefix, AFileIndex + 1, AFileCount, AFile, FormatBytes(ADone),
        FormatBytes(ATotal), FormatSpeed(ASpeedBps), FormatBytes(AGrandDone),
-       FormatBytes(AGrandTotal)])
+       FormatBytes(AGrandTotal), LimitTxt])
   else
-    lblStatus.Caption := Format('%s: %s   %s / %s   速度 %s   总进度 %s / %s',
+    lblStatus.Caption := Format('%s: %s   %s / %s   速度 %s   总进度 %s / %s   %s   SHA-256校验',
       [Prefix, AFile, FormatBytes(ADone), FormatBytes(ATotal),
-       FormatSpeed(ASpeedBps), FormatBytes(AGrandDone), FormatBytes(AGrandTotal)]);
+       FormatSpeed(ASpeedBps), FormatBytes(AGrandDone), FormatBytes(AGrandTotal), LimitTxt]);
 end;
 
 procedure TfrmBrowse.ApplyEntries(AParent: TTreeNode;
@@ -938,9 +969,11 @@ begin
   FCanStop := False;
   btnStop.Enabled := False;
   SetShareSpeedBps(0);
+  SetShareProgress('', 0, 0, False);
   if ACancelled then
   begin
     lblStatus.Caption := '已停止接收：未完成的当前文件已清理，可重新勾选后再次接收。';
+    DoShareDone('远端共享任务已停止。', snWarning);
     Exit;
   end;
   if AErr <> '' then
@@ -955,7 +988,7 @@ begin
       lblStatus.Caption := '连接中断：' + AErr
     else
       lblStatus.Caption := '错误: ' + AErr;
-    MessageDlg(AErr, mtError, [mbOK], 0);
+    DoShareDone(AErr, snError);
     Exit;
   end;
   case AWork of
@@ -1013,8 +1046,8 @@ begin
         lblFilePct.Caption := '100.0%';
         pbProgress.Position := 1000;
         lblProgressPct.Caption := '100.0%';
-        lblStatus.Caption := '所选文件接收完成。';
-        MessageDlg('所选文件已接收完成。', mtInformation, [mbOK], 0);
+        lblStatus.Caption := '所选文件接收完成（已通过 SHA-256 校验与 AES-GCM 认证）。';
+        DoShareDone('远端共享文件接收完成，已通过 SHA-256 完整性校验。', snSuccess);
       end;
     bwUpload:
       begin
@@ -1023,6 +1056,7 @@ begin
         pbProgress.Position := 1000;
         lblProgressPct.Caption := '100.0%';
         FPendingNote := '上传完成: ' + ExtractFileName(APath);
+        DoShareDone('远端共享上传完成：' + ExtractFileName(APath) + '（服务端 SHA-256 校验通过）。', snSuccess);
         StartRootList;
         Exit;
       end;
@@ -1154,7 +1188,7 @@ begin
     ResetBars;
     lblStatus.Caption := '正在上传: ' + ExtractFileName(LocalFile);
     FThread := TBrowseThread.Create(Self, bwUpload, Trim(edtHost.Text),
-      StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass),
+      StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
       Rel, '', nil, LocalFile);
     FThread.Resume;
   except
@@ -1211,7 +1245,7 @@ begin
   ResetBars;
   lblStatus.Caption := '正在新建文件夹: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwMkdir, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass), Rel, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
   FThread.Resume;
 end;
 
@@ -1492,7 +1526,7 @@ begin
   ResetBars;
   lblStatus.Caption := Format('准备接收 %d 项...', [AItems.Count]);
   FThread := TBrowseThread.Create(Self, bwDownload, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass),
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
     '', ASaveDir, AItems);
   FThread.Resume;
 end;
@@ -1606,7 +1640,7 @@ begin
   ResetBars;
   lblStatus.Caption := '正在重命名: ' + D^.RelPath;
   FThread := TBrowseThread.Create(Self, bwRename, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass),
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text,
     D^.RelPath, '', nil, '', NewName);
   FThread.Resume;
 end;
@@ -1647,7 +1681,7 @@ begin
   ResetBars;
   lblStatus.Caption := '正在删除: ' + Rel;
   FThread := TBrowseThread.Create(Self, bwDelete, Trim(edtHost.Text),
-    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), GetInlinePassword(edtPass), Rel, '');
+    StrToIntDef(Trim(edtPort.Text), DEF_SHARE_PORT), edtPass.Text, Rel, '');
   FThread.Resume;
 end;
 

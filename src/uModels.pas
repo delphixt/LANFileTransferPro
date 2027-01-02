@@ -16,7 +16,7 @@ uses
 const
   { 版本与协议常量 }
   APP_NAME       = '网驿 . 局域网高速加密传输工具';
-  APP_VERSION    = 'V1.0';
+  APP_VERSION    = 'V0.10';
   PROTO_VERSION  = '1.0';
   DEF_TCP_PORT   = 7878;   // 原生 TCP 协议端口
   DEF_WEB_PORT   = 8090;   // 网页桥接端口（HTTP）
@@ -210,6 +210,12 @@ function GRecvSessions: TRecvSessionList;
 { 远端共享下载速率（供速度曲线与界面显示，独立于普通收发通道） }
 procedure SetShareSpeedBps(AValue: Double);
 function GetShareSpeedBps: Double;
+{ 远端共享任务进度（供主窗体状态栏与任务栏图标显示，线程安全） }
+procedure SetShareProgress(const AFile: string; ADone, ATotal: Int64; AActive: Boolean);
+function GetShareProgress(out AFile: string; out ADone, ATotal: Int64;
+  out AActive: Boolean): Boolean;
+{ 共享认证/密钥口令：安全设置启用加密时叠加「传输密码」，使共享通道同样遵守安全设置 }
+function ShareKeyPassword(const ASharePass: string = ''): string;
 { 批次序号：每次启动发送任务递增，条目在开始发送时打上当前序号 }
 function GSendRunSeq: Int64;
 procedure NextSendRun;
@@ -386,6 +392,57 @@ begin
   end;
 end;
 
+var
+  FShareProgLock: TCriticalSection = nil;
+  FShareProgFile: string = '';
+  FShareProgDone: Int64 = 0;
+  FShareProgTotal: Int64 = 0;
+  FShareProgActive: Boolean = False;
+
+function GShareProgLock: TCriticalSection;
+begin
+  if FShareProgLock = nil then FShareProgLock := TCriticalSection.Create;
+  Result := FShareProgLock;
+end;
+
+procedure SetShareProgress(const AFile: string; ADone, ATotal: Int64; AActive: Boolean);
+begin
+  GShareProgLock.Enter;
+  try
+    FShareProgFile := AFile;
+    FShareProgDone := ADone;
+    FShareProgTotal := ATotal;
+    FShareProgActive := AActive;
+  finally
+    GShareProgLock.Leave;
+  end;
+end;
+
+function GetShareProgress(out AFile: string; out ADone, ATotal: Int64;
+  out AActive: Boolean): Boolean;
+begin
+  GShareProgLock.Enter;
+  try
+    AFile := FShareProgFile;
+    ADone := FShareProgDone;
+    ATotal := FShareProgTotal;
+    AActive := FShareProgActive;
+    Result := AActive;
+  finally
+    GShareProgLock.Leave;
+  end;
+end;
+
+function ShareKeyPassword(const ASharePass: string): string;
+var
+  P: string;
+begin
+  P := ASharePass;
+  if P = '' then P := GSettings.SharePassword;
+  Result := P;
+  if GSettings.EnableCrypto and (GSettings.Password <> '') then
+    Result := P + '|' + GSettings.Password;
+end;
 
 { ---------- TSendItem ---------- }
 

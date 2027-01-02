@@ -49,7 +49,7 @@ object FrameBandwidth: TFrameBandwidth
       TabOrder = 0
       OnClick = chkLimitClick
     end
-    object edtSendLimit: TInlineEdit
+    object edtSendLimit: TW11TextBox
       Left = 268
       Top = 26
       Width = 70
@@ -68,7 +68,7 @@ object FrameBandwidth: TFrameBandwidth
       TabOrder = 2
       OnClick = chkLimitClick
     end
-    object edtRecvLimit: TInlineEdit
+    object edtRecvLimit: TW11TextBox
       Left = 268
       Top = 56
       Width = 70

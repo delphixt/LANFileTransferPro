@@ -304,11 +304,15 @@ var
   Cmd, ErrMsg, Sha, NonceB64, LocalPath: string;
   NonceBase, Plain: TBytes;
   Frame: TRecvFrame;
-  FileSize, Done: Int64;
+  FileSize, Done, ThrottleBytes: Int64;
+  ThrottleTicks, WaitMS, LogTick: DWORD;
   Ok, Created: Boolean;
   FS: TFileStream;
 begin
   Result := '';
+  ThrottleBytes := 0;
+  ThrottleTicks := 0;
+  LogTick := 0;
   LocalPath := SafeLocalPath(ALocalDir, ARelPath);
   if LocalPath = '' then
     raise EShareClientError.Create('非法本地保存路径');
@@ -371,6 +375,33 @@ begin
           if Length(Plain) > 0 then
             FS.WriteBuffer(Plain[0], Length(Plain));
           Inc(Done, Length(Plain));
+          { 遵守基础设置「带宽限制」：共享接收与常规接收使用同一 RecvLimitKB }
+          WaitMS := 0;
+          if GSettings.RecvLimitKB > 0 then
+          begin
+            if ThrottleTicks = 0 then
+            begin
+              ThrottleTicks := GetTickCount;
+              ThrottleBytes := 0;
+            end;
+            Inc(ThrottleBytes, Length(Plain));
+            if ThrottleBytes >= Int64(GSettings.RecvLimitKB) * 1024 div 5 then
+            begin
+              WaitMS := Round(ThrottleBytes * 1000.0 / (GSettings.RecvLimitKB * 1024.0));
+              if WaitMS > 0 then Sleep(WaitMS);
+              ThrottleTicks := GetTickCount;
+              ThrottleBytes := 0;
+            end;
+          end;
+          { 实时详细日志：每块记录偏移/大小/累计/限速/加密，至少每秒一条 }
+          if (GetTickCount - LogTick >= 1000) or (Done >= FileSize) then
+          begin
+            LogTick := GetTickCount;
+            Log('RETRP', '传输中', ARelPath, Done, '',
+              Format('块偏移=%d 本块=%d 已收/总量=%d/%d 接收限速=%dKB/s 限速等待=%dms 加密=AES-256-GCM 认证=通过',
+                [JsonInt(Hdr, 'offset'), Length(Plain), Done, FileSize,
+                 GSettings.RecvLimitKB, WaitMS]));
+          end;
           if Assigned(AProgress) then AProgress(ARelPath, Done, FileSize, AData);
         end
         else if Cmd = CMD_RETR_END then
@@ -415,6 +446,8 @@ var
   FS: TFileStream;
   Size, Done, Offset: Int64;
   ToRead, N, ChunkSize: Integer;
+  ThrottleBytes: Int64;
+  ThrottleTicks, WaitMS: DWORD;
 begin
   Result := '';
   if FKey = nil then raise EShareClientError.Create('尚未连接共享会话');
@@ -460,6 +493,8 @@ begin
   if (ChunkSize < 16384) or (ChunkSize > 4 * 1024 * 1024) then
     ChunkSize := SHARE_CHUNK_SIZE;
 
+  ThrottleBytes := 0;
+  ThrottleTicks := 0;
   FS := TFileStream.Create(ALocalFile, fmOpenRead or fmShareDenyWrite);
   try
     Done := 0;
@@ -486,6 +521,27 @@ begin
         Hdr.Free;
       end;
       Inc(Done, N);
+      { 遵守基础设置「带宽限制」：共享上传同样受 SendLimitKB 约束 }
+      WaitMS := 0;
+      if GSettings.SendLimitKB > 0 then
+      begin
+        if ThrottleTicks = 0 then
+        begin
+          ThrottleTicks := GetTickCount;
+          ThrottleBytes := 0;
+        end;
+        Inc(ThrottleBytes, N);
+        if ThrottleBytes >= Int64(GSettings.SendLimitKB) * 1024 div 5 then
+        begin
+          WaitMS := Round(ThrottleBytes * 1000.0 / (GSettings.SendLimitKB * 1024.0));
+          if WaitMS > 0 then Sleep(WaitMS);
+          ThrottleTicks := GetTickCount;
+          ThrottleBytes := 0;
+        end;
+      end;
+      Log('STORP', '传输中', ARelPath, Done, '',
+        Format('块偏移=%d 本块=%d 已发/总量=%d/%d 发送限速=%dKB/s 限速等待=%dms 加密=AES-256-GCM 分块=%dKB',
+          [Offset, N, Done, Size, GSettings.SendLimitKB, WaitMS, ChunkSize div 1024]));
       if Assigned(AProgress) then AProgress(ARelPath, Done, Size, AData);
     end;
   finally
@@ -694,13 +750,40 @@ var
   T0: DWORD;
   Sz: Int64;
   Sha: string;
+  Attempt: Integer;
 begin
   T0 := GetTickCount;
   Log('RETR', '开始', ARelPath, 0, '',
     Format('开始下载 "%s" 到本地目录 "%s"（AES-256-GCM 分块解密 + SHA-256 终验）',
       [ARelPath, ALocalDir]));
   try
-    Result := DownloadCore(ARelPath, ALocalDir, AProgress, AData);
+    Attempt := 0;
+    while True do
+    begin
+      Inc(Attempt);
+      try
+        Result := DownloadCore(ARelPath, ALocalDir, AProgress, AData);
+        Break;
+      except
+        on E: EShareCancelled do raise;
+        on E: Exception do
+        begin
+          if Attempt > GSettings.RetryCount then
+          begin
+            Log('RETR', '失败', ARelPath, 0, '',
+              Format('按设置重试 %d 次后仍失败：%s', [GSettings.RetryCount, E.Message]), llError);
+            raise;
+          end;
+          Log('RETR', '重试', ARelPath, 0, '',
+            Format('第 %d 次尝试失败，按「网络与传输」重试次数(%d)自动重试：%s',
+              [Attempt, GSettings.RetryCount, E.Message]), llWarn);
+          Sleep(200);
+        end;
+      end;
+    end;
+    Log('VERIFY', '一致', ARelPath, TFile.GetSize(Result), HashSha256HexFile(Result),
+      Format('SHA-256 终验一致（本地重算=服务端声明=%s）；AES-GCM 每块认证标签通过；限速=%dKB/s；分块=%dKB；本地保存=%s',
+        [HashSha256HexFile(Result), GSettings.RecvLimitKB, GSettings.ChunkSize div 1024, Result]));
     Sz := 0;
     Sha := '';
     if FileExists(Result) then
@@ -729,6 +812,7 @@ var
   T0: DWORD;
   Sz: Int64;
   Sha: string;
+  Attempt: Integer;
 begin
   T0 := GetTickCount;
   Sz := 0;
@@ -742,7 +826,33 @@ begin
     Format('开始上传本地文件 "%s" 到共享路径 "%s"（大小=%s，AES-256-GCM 分块加密）',
       [ALocalFile, ARelPath, FormatBytes(Sz)]));
   try
-    Result := UploadCore(ARelPath, ALocalFile, AProgress, AData);
+    Attempt := 0;
+    while True do
+    begin
+      Inc(Attempt);
+      try
+        Result := UploadCore(ARelPath, ALocalFile, AProgress, AData);
+        Break;
+      except
+        on E: EShareCancelled do raise;
+        on E: Exception do
+        begin
+          if Attempt > GSettings.RetryCount then
+          begin
+            Log('STOR', '失败', ARelPath, Sz, Sha,
+              Format('按设置重试 %d 次后仍失败：%s', [GSettings.RetryCount, E.Message]), llError);
+            raise;
+          end;
+          Log('STOR', '重试', ARelPath, Sz, Sha,
+            Format('第 %d 次尝试失败，按「网络与传输」重试次数(%d)自动重试：%s',
+              [Attempt, GSettings.RetryCount, E.Message]), llWarn);
+          Sleep(200);
+        end;
+      end;
+    end;
+    Log('VERIFY', '一致', ARelPath, TFile.GetSize(ALocalFile), HashSha256HexFile(ALocalFile),
+      Format('服务端 SHA-256 终验一致（%s）；AES-GCM 每块认证标签通过；限速=%dKB/s',
+        [HashSha256HexFile(ALocalFile), GSettings.SendLimitKB]));
     Log('STOR', '成功', ARelPath, Sz, Sha,
       Format('上传完成 本地文件="%s" 远端路径="%s" 大小=%s 耗时=%d ms 平均速率=%s',
         [ALocalFile, ARelPath, FormatBytes(Sz), GetTickCount - T0,

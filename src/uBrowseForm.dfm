@@ -49,7 +49,7 @@ object frmBrowse: TfrmBrowse
       Height = 17
       Caption = '¶Ë¿Ú'
     end
-    object edtPort: TInlineEdit
+    object edtPort: TW11TextBox
       Left = 304
       Top = 12
       Width = 70
@@ -64,11 +64,12 @@ object frmBrowse: TfrmBrowse
       Height = 17
       Caption = '·ÃÎÊ¿ÚÁî'
     end
-    object edtPass: TInlineEdit
+    object edtPass: TEdit
       Left = 458
       Top = 12
       Width = 200
       Height = 25
+      PasswordChar = '*'
       TabOrder = 2
     end
     object btnConnect: TButton

@@ -2,12 +2,12 @@ unit MainForm;
 
 { 主窗体：发送 / 接收 / 远端共享 / 运行日志 / 曲线 / 设置 + 菜单 + 状态栏
   设计期组件全部布置在 MainForm.dfm 中，代码不做任何界面控件创建（仅设值与刷新）。
-  V1.0：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
-  布置在 MainForm.dfm 中，控件全部设计期创建）；编辑框统一为 TInlineEdit（口令框通过
-  uInlinePwd 掩码）；提示使用 StControls TStToast 设计期组件（已移除 uToast）；
+  V0.10：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
+  布置在 MainForm.dfm 中，控件全部设计期创建）；仅「接收保存目录」与「共享本地保存目录」
+  使用 TInlineEdit，其余编辑框均为原生设计期控件；提示使用 StControls TStToast 设计期组件；
   共享会话支持多目录列表、重命名与递归删除非空目录。
-  UI 刷新策略：后台线程只写共享数据模型（uModels），主窗体 TTimer 每 200ms
-  轮询刷新列表，避免跨线程操作控件。
+  UI 刷新策略：后台线程只写共享数据模型（uModels），主窗体 TTimer 每 100ms
+  轮询刷新列表，避免跨线程操作控件；远端共享进度/速度接入状态栏与任务栏进度。
 }
 
 interface
@@ -43,7 +43,7 @@ type
     lblTarget: TLabel;
     cbxTarget: TW11ComboBox;
     lblTargetPort: TLabel;
-    edtTargetPort: TInlineEdit;
+    edtTargetPort: TW11TextBox;
     lblCryptoHint: TLabel;              // V0.8.1：加密统一在设置页配置的说明
     btnSend: TW11Button;
     btnStop: TW11Button;
@@ -195,7 +195,7 @@ type
     procedure pgcMainChange(Sender: TObject);
     procedure tmrChartTimer(Sender: TObject);
     procedure pbChartPaint(Sender: TObject);
-    { --- V1.0：InlineEdit 右键菜单（含常用目录） --- }
+    { --- V0.10：InlineEdit 右键菜单（含常用目录） --- }
     procedure inlndtSaveDirLabelContext(Sender: TObject; X, Y: Integer);
     procedure miSaveDirCommonClick(Sender: TObject);
   private
@@ -212,7 +212,7 @@ type
     FLastBarPct: Integer;
     FLocalIPs: string;
     FBrowseForm: TfrmBrowse;              // 嵌入「远端共享」页签的浏览窗体
-    { --- V1.0：设置页（左侧树状分支 + 右侧 Frame 框架） --- }
+    { --- V0.10：设置页（左侧树状分支 + 右侧 Frame 框架） --- }
     FSettingsFrames: array[0..6] of TFrame;
     FSettingsTreeReady: Boolean;
     FCurrentSettingsFrame: Integer;
@@ -338,6 +338,11 @@ type
     procedure SelectSettingsPage(const AKey: string);
     function ActiveSettingsFrame: TFrame;
     function ToastCount: Integer;
+    { 供自动化测试直接触发一次 UI 刷新并读取任务栏进度缓存 }
+    procedure ShareDonePrompt(const AMsg: string; AKind: TShareNoticeKind);
+    procedure RefreshUiNow;
+    function TaskbarProgressState: Integer;
+    function TaskbarProgressPct: Integer;
   private
     procedure FitStatusPanels;
     procedure AppMessage(var Msg: TMsg; var Handled: Boolean);
@@ -420,7 +425,7 @@ end;
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
   Application.Title := APP_NAME + ' ' + APP_VERSION;
-  // V1.0：StControls TStToast 组件在 MainForm.dfm 设计期创建并配置，代码不再创建任何界面组件。
+  // V0.10：StControls TStToast 组件在 MainForm.dfm 设计期创建并配置，代码不再创建任何界面组件。
   LoadSettings;
   ApplyShareServer;
   // DFM 不再写死端口，启动时按设置初始化 Indy 的默认监听端口；
@@ -633,7 +638,7 @@ begin
   FTaskLatest.Free;
 end;
 
-{ ---------------- V1.0：设置页（左侧树状分支 + 右侧 Frame 框架） ---------------- }
+{ ---------------- V0.10：设置页（左侧树状分支 + 右侧 Frame 框架） ---------------- }
 
 function TMainForm.AddSettingLeaf(AParent: TTreeNode;
   const ACaption: string; AIndex: Integer): TTreeNode;
@@ -704,6 +709,9 @@ begin
     if FSettingsFrames[I] <> nil then
       FSettingsFrames[I].Visible := (I = AIndex);
   FCurrentSettingsFrame := AIndex;
+  { 进入「本机信息」分支时确保按需采集已完成（不依赖页签 OnChange 异步消息） }
+  if (AIndex = SF_INFO) and (not FMachineInfoLoaded) then
+    RefreshMachineInfo;
   // 同步树的选中项（不再触发 OnChange 递归）
   Node := tvSettings.Items.GetFirstNode;
   while Node <> nil do
@@ -773,6 +781,21 @@ end;
 function TMainForm.ToastCount: Integer;
 begin
   if StToast <> nil then Result := StToast.Count else Result := 0;
+end;
+
+procedure TMainForm.RefreshUiNow;
+begin
+  tmrRefreshTimer(nil);
+end;
+
+function TMainForm.TaskbarProgressState: Integer;
+begin
+  Result := FLastBarState;
+end;
+
+function TMainForm.TaskbarProgressPct: Integer;
+begin
+  Result := FLastBarPct;
 end;
 
 procedure TMainForm.LoadToControls;
@@ -1315,21 +1338,21 @@ end;
    - 文本长的段（总进度、接收服务端口）不会因固定宽度被截断。 }
 procedure TMainForm.FitStatusPanels;
 const
-  MINW: array[0..5] of Integer = (140, 110, 110, 240, 100, 100);
-  ORDER: array[0..5] of Integer = (1, 2, 4, 5, 0, 3);
+  MINW: array[0..6] of Integer = (140, 110, 110, 220, 96, 96, 130);
+  ORDER: array[0..6] of Integer = (1, 2, 4, 5, 6, 0, 3);
 var
-  Need: array[0..5] of Integer;
+  Need: array[0..6] of Integer;
   I, K, Sum, ClientW, Extra, Deficit, Take, Cur: Integer;
 begin
-  if (sbMain = nil) or (sbMain.Panels.Count < 6) then Exit;
+  if (sbMain = nil) or (sbMain.Panels.Count < 7) then Exit;
   ClientW := sbMain.ClientWidth;
   if ClientW <= 0 then Exit;
 
-  for I := 0 to 5 do
+  for I := 0 to 6 do
     Need[I] := MeasureTextWidth(Self.Font, sbMain.Panels[I].Text) + 16;
 
   Sum := 0;
-  for I := 0 to 5 do Sum := Sum + Need[I];
+  for I := 0 to 6 do Sum := Sum + Need[I];
 
   if Sum < ClientW then
   begin
@@ -1337,14 +1360,14 @@ begin
     Extra := ClientW - Sum;
     Need[3] := Need[3] + Extra div 2;
     Extra := Extra - Extra div 2;
-    for I := 0 to 5 do
-      Need[I] := Need[I] + Extra div 6;
+    for I := 0 to 6 do
+      Need[I] := Need[I] + Extra div 7;
   end
   else if Sum > ClientW then
   begin
     // 先压速度/服务/网页等短段到最小，再压状态段，尽量保住总进度
     Deficit := Sum - ClientW;
-    for K := 0 to 5 do
+    for K := 0 to 6 do
     begin
       I := ORDER[K];
       if Deficit <= 0 then Break;
@@ -1356,7 +1379,7 @@ begin
     end;
   end;
 
-  for I := 0 to 5 do
+  for I := 0 to 6 do
   begin
     Cur := sbMain.Panels[I].Width;
     if Abs(Need[I] - Cur) > 4 then
@@ -1672,13 +1695,30 @@ begin
   else Exit;
 end;
 
-{ V1.0：统一使用 StControls TStToast 组件。
+{ V0.10：统一使用 StControls TStToast 组件。
   0 = TStToast 常驻轻提示（点击提示条/关闭按钮关闭，不自动消失，避免用户没看到）；
   1 = 弹窗 MessageBox（需手动点确定）。 }
 procedure TMainForm.ShowToast(const AMsg: string; AKind: TStToastKind);
 begin
   if StToast <> nil then
     StToast.ShowEx(AMsg, AKind);
+end;
+
+procedure TMainForm.ShareDonePrompt(const AMsg: string; AKind: TShareNoticeKind);
+var
+  K: TStToastKind;
+begin
+  case AKind of
+    snSuccess: K := tkSuccess;
+    snWarning: K := tkWarning;
+    snError:   K := tkError;
+  else
+    K := tkInfo;
+  end;
+  if pgcMain.ActivePage <> tsShare then
+    MarkTabAlert(tsShare, '【共享完成】');
+  { 严格遵循「界面与提醒」设置：0=Toast 常驻轻提示，1=弹窗 }
+  DoDonePrompt(AMsg, K);
 end;
 
 procedure TMainForm.DoDonePrompt(const AMsg: string; AKind: TStToastKind);
@@ -1737,7 +1777,7 @@ begin
   ShowToast('已设置接收保存目录：' + Dir, tkSuccess);
 end;
 
-{ ---------------- V1.0：InlineEdit 标签态右键菜单（含常用目录） ---------------- }
+{ ---------------- V0.10：InlineEdit 标签态右键菜单（含常用目录） ---------------- }
 
 procedure TMainForm.CleanupEmptyPartDirs;
 var
@@ -1820,6 +1860,11 @@ var
   SendItemCount, SendDoneItems: Integer;
   TargetRun: Int64;
   UseRun: Boolean;
+  ShareFile: string;
+  ShareDoneBytes, ShareTotalBytes: Int64;
+  ShareActive: Boolean;
+  ShareSpd, SharePct: Double;
+  ShareTxt: string;
 begin
   RefreshSendTree;
   RefreshRecvList;
@@ -2046,13 +2091,22 @@ begin
   lblSendPct.Caption := Format('%.1f%%', [SendPct]);
   lblRecvPct.Caption := Format('%.1f%%', [RecvPct]);
 
-  { 任务栏按钮进度：优先显示发送，其次接收；仅校验时走不确定进度 }
+  { 任务栏按钮进度：覆盖发送、接收与远端共享，遵守「任务栏显示进度」设置 }
+  ShareSpd := GetShareSpeedBps;
+  GetShareProgress(ShareFile, ShareDoneBytes, ShareTotalBytes, ShareActive);
+  if ShareActive and (ShareTotalBytes > 0) then
+    SharePct := ShareDoneBytes * 100.0 / ShareTotalBytes
+  else
+    SharePct := 0;
+  if SharePct > 100 then SharePct := 100;
   if FFrameUi.chkTaskbarProgress.Checked then
   begin
     if (SendTaskRunning or AnySending) and (SendTotal > 0) then
       UpdateTaskbarProgress(TBPF_NORMAL, Trunc(SendPct))
     else if (RecvActiveCount > 0) and (RecvTotal > 0) then
       UpdateTaskbarProgress(TBPF_NORMAL, Trunc(RecvPct))
+    else if ShareActive and (ShareTotalBytes > 0) then
+      UpdateTaskbarProgress(TBPF_NORMAL, Trunc(SharePct))
     else if RecvVerifying or SendVerifying then
       UpdateTaskbarProgress(TBPF_INDETERMINATE, 0)
     else
@@ -2083,11 +2137,19 @@ begin
   else if SendTotal > 0 then
     SPct := Format('发送总进度 %.1f%%（%s/%s）', [SendPct, FormatBytes(SendDone),
       FormatBytes(SendTotal)])
+  else if ShareActive and (ShareTotalBytes > 0) then
+    SPct := Format('共享总进度 %.1f%%（%s/%s）', [SharePct,
+      FormatBytes(ShareDoneBytes), FormatBytes(ShareTotalBytes)])
   else
     SPct := '总进度 -';
+  if ShareActive and (ShareSpd > 0) then
+    ShareTxt := '共享：' + FormatSpeed(ShareSpd)
+  else
+    ShareTxt := '共享：-';
   SetPanelText(sbMain.Panels[1], SendTxt);
   SetPanelText(sbMain.Panels[2], RecvTxt);
   SetPanelText(sbMain.Panels[3], SPct);
+  SetPanelText(sbMain.Panels[6], ShareTxt);
 
   Scanning := AddTaskStat(Added, Scanned, Cur);
   if SendTaskRunning then
@@ -2164,12 +2226,12 @@ begin
   FitStatusPanels; // 文本变化后按实际宽度分配，避免截断/大片空白
   ApplySendButtonsState;
 
-  { V0.7：空闲降频--无发送/接收/扫描/重建时 800ms 刷新一次，
-    忙时恢复 200ms；只在interval 真的变化时才赋值，避免每次重置计时器。 }
-  NewInterval := 800;
+  { V0.10：空闲 300ms；发送/接收/远端共享进行中 100ms，保证状态栏与日志实时。
+    只在 interval 真的变化时才赋值，避免每次重置计时器。 }
+  NewInterval := 300;
   if SendTaskRunning or AnySending or Scanning or (RecvActiveCount > 0) or
-     FNeedRebuild or FRecvNeedRebuild then
-    NewInterval := 200;
+     ShareActive or FNeedRebuild or FRecvNeedRebuild then
+    NewInterval := 100;
   if tmrRefresh.Interval <> NewInterval then
     tmrRefresh.Interval := NewInterval;
 end;
@@ -3701,10 +3763,15 @@ procedure TMainForm.EmbedBrowseForm;
 begin
   // 方案 B：浏览远端共享不再是独立窗口，而是嵌入「远端共享」页签的子窗体
   // frmBrowse 已在设计期 DPR 中由 Application.CreateForm 创建（Visible=False）
-  FBrowseForm := frmBrowse;
+  if frmBrowse <> nil then
+    FBrowseForm := frmBrowse
+  else
+    FBrowseForm := TfrmBrowse(Application.FindComponent('frmBrowse'));
+  if FBrowseForm = nil then Exit;
   FBrowseForm.BorderStyle := bsNone;
   FBrowseForm.Parent := pnlShareBrowse;
   FBrowseForm.Align := alClient;
+  FBrowseForm.OnShareDone := ShareDonePrompt;
   FBrowseForm.Show;
 end;
 

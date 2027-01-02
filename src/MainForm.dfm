@@ -472,7 +472,9 @@ object FrmMain: TMainForm
           Hint = #25509#25910#25991#20214#20445#23384#26681#30446#24405#65307#30456#23545#36335#24452#20250#20445#30041#21457#36865#31471#30446#24405#32467#26500#12290
           TabOrder = 6
           TabStop = True
-          OnLabelContext = inlndtSaveDirLabelContext
+          PopupMenu = pmSaveDir
+          ShowContextMenu = False
+          OnChange = inlndtSaveDirChange
         end
       end
       object lvRecv: TListView
@@ -744,16 +746,6 @@ object FrmMain: TMainForm
         Height = 548
         Align = alClient
       end
-      object pbChart: TPaintBox
-        Left = 0
-        Top = 40
-        Width = 992
-        Height = 548
-        Hint = #21457#36865'/'#25509#25910#36895#24230#26354#32447#30011#24067#65307#40664#35748#19981#37319#26679#12290
-        Align = alClient
-        Visible = False
-        OnPaint = pbChartPaint
-      end
       object pnlChartTop: TPanel
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWindowText
@@ -989,22 +981,25 @@ object FrmMain: TMainForm
     ShowHint = True
     Panels = <
       item
-        Width = 210
+        Width = 200
       end
       item
-        Width = 140
+        Width = 120
       end
       item
-        Width = 140
+        Width = 120
       end
       item
-        Width = 280
+        Width = 240
       end
       item
-        Width = 135
+        Width = 120
       end
       item
-        Width = 135
+        Width = 120
+      end
+      item
+        Width = 120
       end>
   end
   object mmMain: TMainMenu

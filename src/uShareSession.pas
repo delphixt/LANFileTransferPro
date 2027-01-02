@@ -14,6 +14,10 @@ unit uShareSession;
        写命令逐条校验权限，未授权一律返回 READ_ONLY；
     5. 文件数据沿用 LANTCP v1.0 的 DATA 帧 + AES-256-GCM 分块加密，
        nonce = nonceBase(4) + 块偏移(8)，接收端做 SHA-256 整文件终验。
+  V0.15：
+    - 共享服务端在建立会话前识别非本协议的文本探测（HTTP 代理 CONNECT/GET 等），
+      直接断开且日志 60 秒节流汇总，根治 127.0.0.1 连接风暴与日志爆炸；
+    - 认证失败/异常路径同样避免每条探测都写 CONNECT/ERROR/DISCONNECT 三条日志。
   V0.14：
     - RETR 支持 probe 探测（只回元数据与摘要，不发数据块），客户端据此跳过
       同内容重复文件的整文件传输；摘要按 路径+大小+修改时间 缓存，避免重复哈希；
@@ -26,7 +30,7 @@ unit uShareSession;
 interface
 
 uses
-  Windows, SysUtils, Classes, IdGlobal, IdContext, IdTCPConnection,
+  Windows, SysUtils, Classes, IdGlobal, IdIOHandler, IdContext, IdTCPConnection,
   uD7Compat, uD7Json, uD7IO, uProtocol, uCrypto, uModels, uLog, IdExceptionCore, IdException;
 
 const
@@ -1437,6 +1441,58 @@ begin
       [APeer, Rel, NewRel, Full, NewFull]));
 end;
 
+var
+  GLastProbeLogTick: DWORD = 0;
+  GProbeSuppressed: Integer = 0;
+
+{ V0.15：判断收到的数据是否明文文本协议（HTTP 代理 CONNECT/GET、端口扫描等）。 }
+function IsTextProbeError(const AMsg: string): Boolean;
+var
+  P: Integer;
+  V: Int64;
+  First: Byte;
+begin
+  Result := False;
+  P := Pos('帧长度非法: ', AMsg);
+  if P < 1 then Exit;
+  V := StrToInt64Def(Trim(Copy(AMsg, P + Length('帧长度非法: '), MaxInt)), -1);
+  if (V < 0) or (V > High(Cardinal)) then Exit;
+  First := Byte(Cardinal(V) shr 24);
+  Result := ((First >= $20) and (First <= $7E)) or (First = $0D) or (First = $0A);
+end;
+
+procedure ShareLogProbe(const APeer, ASample: string);
+var
+  Tick: DWORD;
+  DoLog: Boolean;
+  Sup: Integer;
+begin
+  Tick := GetTickCount;
+  DoLog := False;
+  Sup := 0;
+  if ShareGuardLock <> nil then
+  begin
+    ShareGuardLock.Enter;
+    try
+      if (GLastProbeLogTick = 0) or (Tick - GLastProbeLogTick >= 60000) then
+      begin
+        DoLog := True;
+        Sup := GProbeSuppressed;
+        GProbeSuppressed := 0;
+        GLastProbeLogTick := Tick;
+      end
+      else
+        Inc(GProbeSuppressed);
+    finally
+      ShareGuardLock.Leave;
+    end;
+  end;
+  if DoLog then
+    ShareLog('PROBE', '忽略', '', 0, '',
+      Format('检测到非共享协议文本探测（疑似 HTTP 代理/端口扫描）来源=%s 样本="%s"，已静默断开；此前 60 秒内共忽略 %d 次',
+        [APeer, ASample, Sup]), llWarn);
+end;
+
 procedure HandleShareSession(AContext: TIdContext);
 var
   IO: TD7IO;
@@ -1449,8 +1505,15 @@ var
   Roots: TShareRoots;
   T0: DWORD;
   CmdCount: Integer;
+  SessionLogged: Boolean;
+  SuppressLog: Boolean;
 begin
   Peer := AContext.Binding.PeerIP + ':' + IntToStr(AContext.Binding.PeerPort);
+  // V0.15：不再在握手前阻塞探测；改为“延迟记账”——只有收到合法协议帧才记录 CONNECT/AUTH，
+  // 未收到任何协议帧就断开/文本帧长度非法的连接一律按探测静默丢弃并节流汇总，
+  // 从根上消除代理/扫描导致的 CONNECT/DISCONNECT 日志风暴。
+  SuppressLog := False;
+  SessionLogged := False;
   Roots := LoadShareRoots;
   if (Length(Roots) = 0) or (ShareKeyPassword = '') then
   begin
@@ -1477,9 +1540,6 @@ begin
   T0 := GetTickCount;
   CmdCount := 0;
   EndReason := '';
-  ShareLog('CONNECT', '接入', '', 0, '',
-    Format('客户端=%s 建立共享会话连接（共享目录 %d 个：%s，权限=%s）',
-      [Peer, Length(Roots), RootsCaption(Roots), SharePermsText(ShareEffectivePerms)]));
 
   IO := TD7IO.Create(AContext.Connection.IOHandler);
   SessionKey := nil;
@@ -1497,10 +1557,6 @@ begin
     finally
       Resp.Free;
     end;
-    ShareLog('AUTH', '挑战', '', 0, '',
-      Format('已向客户端=%s 下发认证挑战（salt=%d 字节，SHA-256 挑战应答，口令不以明文传输）',
-        [Peer, Length(Salt)]));
-
     while True do
     begin
       Frame := ReadFrame(IO, 120000);
@@ -1509,6 +1565,16 @@ begin
       begin
         EndReason := '客户端关闭连接（未再发送控制帧）';
         Break;
+      end;
+      if not SessionLogged then
+      begin
+        SessionLogged := True;
+        ShareLog('CONNECT', '接入', '', 0, '',
+          Format('客户端=%s 建立共享会话连接（共享目录 %d 个：%s，权限=%s）',
+            [Peer, Length(Roots), RootsCaption(Roots), SharePermsText(ShareEffectivePerms)]));
+        ShareLog('AUTH', '挑战', '', 0, '',
+          Format('已向客户端=%s 下发认证挑战（salt=%d 字节，SHA-256 挑战应答，口令不以明文传输）',
+            [Peer, Length(Salt)]));
       end;
       try
         Cmd := FrameCmd(Frame);
@@ -1607,20 +1673,54 @@ begin
     end;
   except
     on E: EIdConnClosedGracefully do
-      EndReason := '客户端正常关闭连接（EOF）';
+    begin
+      if not SessionLogged then
+      begin
+        // 未完成任何协议帧即断开（端口探活/代理预检/连接后立即关闭）：按探测静默处理
+        SuppressLog := True;
+        ShareLogProbe(Peer, '<连接后立即断开>');
+      end
+      else
+        EndReason := '客户端正常关闭连接（EOF）';
+    end;
     on E: EIdReadTimeout do
-      EndReason := '读取超时（120 秒无新请求）';
+    begin
+      if not SessionLogged then
+      begin
+        SuppressLog := True;
+        ShareLogProbe(Peer, '<连接后空闲超时未发送协议帧>');
+      end
+      else
+        EndReason := '读取超时（120 秒无新请求）';
+    end;
     on E: Exception do
     begin
-      EndReason := '连接异常: ' + E.ClassName + ': ' + E.Message;
-      ShareLog('ERROR', '异常', '', 0, '',
-        Format('客户端=%s 共享会话异常（已认证=%s）：%s: %s',
-          [Peer, YesNo(Authed), E.ClassName, E.Message]), llError);
-      try
-        if Authed then SendShareError(IO, ERR_BAD_REQUEST, 'Protocol error');
-      except
+      if not SessionLogged then
+      begin
+        // 握手阶段收到文本/非共享协议数据：视为探测，只做节流汇总，不写 ERROR/DISCONNECT
+        SuppressLog := True;
+        if IsTextProbeError(E.Message) then
+          ShareLogProbe(Peer, '疑似 HTTP 文本探测（' + Copy(Trim(E.Message), 1, 60) + '）')
+        else
+          ShareLogProbe(Peer, Copy(Trim(E.Message), 1, 80));
+      end
+      else
+      begin
+        EndReason := '连接异常: ' + E.ClassName + ': ' + E.Message;
+        ShareLog('ERROR', '异常', '', 0, '', 
+          Format('客户端=%s 共享会话异常（已认证=%s）：%s: %s',
+            [Peer, YesNo(Authed), E.ClassName, E.Message]), llError);
+        try
+          if Authed then SendShareError(IO, ERR_BAD_REQUEST, 'Protocol error');
+        except
+        end;
       end;
     end;
+  end;
+  if (not SessionLogged) and (not SuppressLog) then
+  begin
+    SuppressLog := True;
+    ShareLogProbe(Peer, '<未完成握手即断开>');
   end;
   try
     AContext.Connection.Disconnect;
@@ -1628,9 +1728,10 @@ begin
   end;
   IO.Free;
   SessionKey.Free;
-  ShareLog('DISCONNECT', '会话结束', '', 0, '',
-    Format('客户端=%s 原因=%s 已认证=%s 命令数=%d 会话时长=%d ms',
-      [Peer, EndReason, YesNo(Authed), CmdCount, GetTickCount - T0]));
+  if not SuppressLog then
+    ShareLog('DISCONNECT', '会话结束', '', 0, '',
+      Format('客户端=%s 原因=%s 已认证=%s 命令数=%d 会话时长=%d ms',
+        [Peer, EndReason, YesNo(Authed), CmdCount, GetTickCount - T0]));
   finally
     ShareSessLeave;
   end;

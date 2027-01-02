@@ -1,6 +1,6 @@
 unit uFrameShareBrowse;
 
-{ 方案 B：远端共享浏览与选择性接收 Frame（V0.13，设计期嵌入主窗体 tsShare，接收端主动连接共享方）
+{ 方案 B：远端共享浏览与选择性接收 Frame（V0.15，设计期嵌入主窗体 tsShare，接收端主动连接共享方）
   权限由共享方授权：基础只读（浏览/下载），可选上传、覆盖、新建目录、删除。
   顶部/树/底部三段面板均在 uFrameShareBrowse.dfm 设计期创建，避免缩放时控件重叠；
   底部同时显示「当前文件」与「总进度」两条进度条及右侧百分比；
@@ -93,6 +93,7 @@ type
     edtPort: TW11TextBox;
     lblPass: TLabel;
     edtPass: TEdit;
+    btnShowPass: TW11Button;
     btnConnect: TW11Button;
     lblSave: TLabel;
     edtSaveDir: TInlineEdit;
@@ -115,6 +116,16 @@ type
     btnDownload: TW11Button;
     btnDisconnect: TW11Button;
     ilChecks: TImageList;
+    pmSaveDir: TPopupMenu;
+    miSaveDirBrowse: TMenuItem;
+    miSaveDirSep: TMenuItem;
+    miSaveDirDesktop: TMenuItem;
+    miSaveDirDocs: TMenuItem;
+    miSaveDirDownloads: TMenuItem;
+    miSaveDirApp: TMenuItem;
+    miSaveDirSave: TMenuItem;
+    miSaveDirLog: TMenuItem;
+    miSaveDirShare: TMenuItem;
     pmBrowse: TPopupMenu;
     miReceive: TMenuItem;
     miDownloadChecked: TMenuItem;
@@ -132,6 +143,9 @@ type
     miDisconnect: TMenuItem;
     dlgUpload: TOpenDialog;
     procedure btnConnectClick(Sender: TObject);
+    procedure btnShowPassClick(Sender: TObject);
+    procedure miSaveDirClick(Sender: TObject);
+    procedure edtSaveDirChange(Sender: TObject);
     procedure btnPickSaveClick(Sender: TObject);
     procedure btnDownloadClick(Sender: TObject);
     procedure btnDisconnectClick(Sender: TObject);
@@ -426,15 +440,25 @@ end;
 procedure TBrowseThread.SyncProgress;
 begin
   if FForm = nil then Exit;
-  FForm.OnWorkProgress(FCurFile, FDone, FTotal, FGrandDone, FGrandTotal,
-    FCurIndex, FFileCount, FSpeedBps);
+  try
+    FForm.OnWorkProgress(FCurFile, FDone, FTotal, FGrandDone, FGrandTotal,
+      FCurIndex, FFileCount, FSpeedBps);
+  except
+    on E: Exception do
+      LogSimple('SHAREC', '界面进度异常', E.ClassName + ': ' + E.Message, llError);
+  end;
 end;
 
 procedure TBrowseThread.SyncFinish;
 begin
   if FForm = nil then Exit;
-  FForm.OnWorkFinish(FWork, FRootName, FPath, FEntries, FErr, FPerms,
-    FCancelled, FConnLost);
+  try
+    FForm.OnWorkFinish(FWork, FRootName, FPath, FEntries, FErr, FPerms,
+      FCancelled, FConnLost);
+  except
+    on E: Exception do
+      LogSimple('SHAREC', '界面完成回调异常', E.ClassName + ': ' + E.Message, llError);
+  end;
 end;
 
 procedure TBrowseThread.CollectFiles(AClient: TShareClient; const ARel: string;
@@ -608,8 +632,13 @@ end;
 procedure TFrameShareBrowse.InitFrame;
 begin
   
-  edtPort.Text := IntToStr(DEF_SHARE_PORT);
+  if (GSettings.SharePort >= 1) and (GSettings.SharePort <= 65535) then
+    edtPort.Text := IntToStr(GSettings.SharePort)
+  else
+    edtPort.Text := IntToStr(DEF_SHARE_PORT);
   edtSaveDir.Text := GSettings.SaveDir;
+  edtPass.PasswordChar := '*';
+  btnShowPass.Caption := '显示';
   FBusy := False;
   FConnected := False;
   FPerms := 0;
@@ -640,7 +669,18 @@ begin
 end;
 
 procedure TFrameShareBrowse.CleanupFrame;
+var
+  D: string;
 begin
+  D := Trim(edtSaveDir.Text);
+  if D <> '' then
+  begin
+    GSettings.SaveDir := D;
+    try
+      SaveSettings;
+    except
+    end;
+  end;
   // 主线程不能 WaitFor 工作线程：工作线程可能正阻塞在 Synchronize 等主线程，
   // 双方互等会死锁。只解除关联并请求取消，由线程自行释放；
   // 已置空的窗体引用会让后续回调安全跳过。
@@ -692,9 +732,50 @@ end;
 procedure TFrameShareBrowse.SaveHost(const AHost: string);
 begin
   AddHostHistory(AHost);
+  // V0.15：保存上次使用的共享地址、端口与本地保存目录，下次启动自动填入
+  if Trim(edtSaveDir.Text) <> '' then
+    GSettings.SaveDir := Trim(edtSaveDir.Text);
+  GSettings.SharePort := StrToIntDef(Trim(edtPort.Text), GSettings.SharePort);
   SaveSettings;
   FillHostCombo;
   edtHost.Text := AHost;
+end;
+
+procedure TFrameShareBrowse.edtSaveDirChange(Sender: TObject);
+var
+  D: string;
+begin
+  // TInlineEdit 文本变化/提交时同步内存设置；落盘在浏览/接收/关闭时统一 SaveSettings
+  D := Trim(edtSaveDir.Text);
+  if D <> '' then GSettings.SaveDir := D;
+end;
+
+procedure TFrameShareBrowse.miSaveDirClick(Sender: TObject);
+var
+  Dir: string;
+  Tag: Integer;
+begin
+  if not (Sender is TMenuItem) then Exit;
+  Tag := TMenuItem(Sender).Tag;
+  if Tag = 0 then
+  begin
+    btnPickSaveClick(nil);
+    Exit;
+  end;
+  Dir := CommonDirPath(Tag);
+  if Dir = '' then
+  begin
+    CnMessageDlg('未能定位该常用目录。', mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  if (Tag <> 5) and (Tag <> 6) and (Tag <> 7) and (not DirectoryExists(Dir)) then
+  begin
+    CnMessageDlg('目录不存在：' + Dir, mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  edtSaveDir.Text := Dir;
+  GSettings.SaveDir := Dir;
+  SaveSettings;
 end;
 
 procedure TFrameShareBrowse.ApplyPermButtons;
@@ -810,7 +891,26 @@ var
 begin
   Dir := Trim(edtSaveDir.Text);
   if SelectDirectory('选择接收保存目录', '', Dir) then
+  begin
     edtSaveDir.Text := Dir;
+    GSettings.SaveDir := Dir;
+    SaveSettings;
+    LogSimple('SHARE', '保存目录', '共享接收保存目录已更新为：' + Dir);
+  end;
+end;
+
+procedure TFrameShareBrowse.btnShowPassClick(Sender: TObject);
+begin
+  if edtPass.PasswordChar = #0 then
+  begin
+    edtPass.PasswordChar := '*';
+    btnShowPass.Caption := '显示';
+  end
+  else
+  begin
+    edtPass.PasswordChar := #0;
+    btnShowPass.Caption := '隐藏';
+  end;
 end;
 
 function TFrameShareBrowse.CurrentDirNode: TTreeNode;
@@ -1539,6 +1639,11 @@ begin
     Exit;
   end;
   ASaveDir := Dir;
+  if Trim(GSettings.SaveDir) <> Dir then
+  begin
+    GSettings.SaveDir := Dir;
+    SaveSettings;
+  end;
   Result := True;
 end;
 

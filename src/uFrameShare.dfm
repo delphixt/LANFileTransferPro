@@ -133,6 +133,15 @@ object FrameShare: TFrameShare
       ParentFont = False
       PasswordChar = '*'
     end
+    object btnShowSharePass: TW11Button
+      Left = 438
+      Top = 184
+      Width = 60
+      Height = 25
+      Caption = '#26174#31034'
+      TabOrder = 7
+      OnClick = btnShowSharePassClick
+    end
     object grpSharePerms: TGroupBox
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWindowText

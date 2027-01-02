@@ -1,6 +1,6 @@
 unit uFrameShare;
 
-{ 共享会话设置框架（V0.11：设置页树分支 + Frame 架构）
+{ 共享会话设置框架（V0.15：设置页树分支 + Frame 架构）
   控件全部在设计期 uFrameShare.dfm 中创建；共享目录增删与权限联动迁入本 Frame。
   统一由主窗体底部「保存设置并生效」执行校验与持久化，无重复保存按钮。 }
 
@@ -22,6 +22,7 @@ type
     btnAddShareRoot: TW11Button;
     btnRemoveShareRoot: TW11Button;
     edtSharePass: TEdit;
+    btnShowSharePass: TW11Button;
     grpSharePerms: TGroupBox;
     chkSharePermDownload: TCheckBox;
     chkSharePermUpload: TCheckBox;
@@ -34,6 +35,7 @@ type
     procedure btnAddShareRootClick(Sender: TObject);
     procedure btnRemoveShareRootClick(Sender: TObject);
     procedure chkSharePermUploadClick(Sender: TObject);
+    procedure btnShowSharePassClick(Sender: TObject);
   public
     procedure LoadFromSettings;
     procedure SaveToSettings;
@@ -77,6 +79,8 @@ begin
     edtSharePort.Text := IntToStr(DEF_SHARE_PORT);
   FillShareRootsList;
   edtSharePass.Text := GSettings.SharePassword;
+  edtSharePass.PasswordChar := '*';
+  btnShowSharePass.Caption := '显示';
   chkSharePermDownload.Checked := True;
   chkSharePermUpload.Checked := (P and SHARE_PERM_UPLOAD) <> 0;
   chkSharePermOverwrite.Checked := (P and SHARE_PERM_OVERWRITE) <> 0;
@@ -160,6 +164,20 @@ begin
   // 取消「允许上传新文件」时同时取消「允许覆盖已有文件」，避免保存时报校验错误
   if not chkSharePermUpload.Checked then
     chkSharePermOverwrite.Checked := False;
+end;
+
+procedure TFrameShare.btnShowSharePassClick(Sender: TObject);
+begin
+  if edtSharePass.PasswordChar = #0 then
+  begin
+    edtSharePass.PasswordChar := '*';
+    btnShowSharePass.Caption := '显示';
+  end
+  else
+  begin
+    edtSharePass.PasswordChar := #0;
+    btnShowSharePass.Caption := '隐藏';
+  end;
 end;
 
 end.

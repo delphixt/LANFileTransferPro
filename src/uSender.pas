@@ -372,6 +372,7 @@ begin
   FId := Format('%s-%d', [FSessionId, FFileSeq]);
   NonceBase := CryptoRandomBytes(4);
   PartServerPath := '';
+  Offset := 0;
 
   // V0.4 修正：不再在发送前把整文件读一遍算 SHA-256。8GB 文件会在这里
   // 静默几分钟，界面只能显示"等待 0.0%"，用户无法判断是否卡死。
@@ -728,7 +729,6 @@ end;
 procedure TSendThread.Execute;
 var
   __fi1, __fi2, __fi3: Integer;
-  Offset: Int64;
   Items: TSendItemArray;
   It: TSendItem;
   Connected, Ok: Boolean;

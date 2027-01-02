@@ -365,7 +365,6 @@ begin
     Result := HashSha256HexFile(AFull);
     Exit;
   end;
-  HasCached := False;
   GShaCacheLock.Enter;
   try
     HasCached := GShaCache.TryGetValue(K, Cached);
@@ -427,6 +426,7 @@ begin
       Rel := StringReplace(RelPathOf(GSettings.SaveDir, Full), '\', '/', [rfReplaceAll]);
       if HasDotSegment(Rel) then Continue;                 // Ìø¹ý .webpart µÈÒþ²ØÄ¿Â¼
       if SameText(TPath.GetExtension(Rel), '.part') then Continue;
+      Sz := 0;
       try
         Sz := TFile.GetSize(Full);
       except

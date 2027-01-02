@@ -1,8 +1,8 @@
-﻿# 网驿 · 局域网高速加密传输工具 V0.14（Delphi 7 版 LANFileTransferPro）
+﻿# 网驿 · 局域网高速加密传输工具 V0.15（Delphi 7 版 LANFileTransferPro）
 
 一个**单文件、零运行时依赖**的局域网文件/文件夹传输工具：TCP 直连、AES-256-GCM 加密、断点续传、SHA-256 终验、完整保留目录结构；内置网页端与 FTP 式共享会话，支持多共享目录、重命名与递归删除。
 
-- 版本：**V0.14**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
+- 版本：**V0.15**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
 - 平台：Windows 7 及以上（32 位，RTL/VCL 与第三方组件全部静态链接进单个 EXE）
 - 仓库：仅包含源码与运行/编译必需的说明文档；不含配置、日志、构建产物与本机资料
 
@@ -66,6 +66,19 @@
 ---
 
 ## 版本要点
+
+- **V0.15**（稳定性 / 安全 / 日志专项）：
+  - 任务栏预览修复：`LanFileTransfer.dpr` 启动时设置 `Forms.MainFormOnTaskbar := True`，主窗体成为任务栏按钮与缩略图宿主，悬停预览显示主窗体本身（不再是被隐藏的 `TApplication` 弹窗），任务栏进度条与 Jump List 同步归属主窗体。
+  - 共享会话日志风暴根治：`uShareSession.HandleShareSession` 改为“延迟记账”——只有收到合法 LANTCP 协议帧才记录 CONNECT/AUTH；握手前断开、文本帧长度非法（HTTP 代理 CONNECT/GET、端口扫描）、空闲超时等一律按探测节流汇总为单条 `PROBE`（60 秒窗口，附忽略次数与样本），不再产生无限 CONNECT/DISCONNECT 与 ERROR；`tcpShareExecute` 会话结束后强制清空 IOHandler 残留缓冲并关闭，杜绝 Indy10 `DoExecute` 因残留字节重复重入 `OnExecute` 的死循环。
+  - 共享监听状态栏反馈：状态栏第 7 段显示 `共享：开 <端口>` / `共享：关闭`，由 `tcpShare.Active` 实时驱动。
+  - 共享接收稳定性：`SyncProgress/SyncFinish` 回调异常保护；`FormCreate` 调整 `LoadSettings → ApplyShareServer → FrameShareBrowse.InitFrame` 顺序，修复共享页保存目录为空；`FormDestroy` 保存设置并停止共享监听。
+  - 远端共享保存目录右键菜单：`ShowContextMenu=False` + 设计期 `pmSaveDir`，去掉“插入日期/时间”，一级直接提供常用目录（桌面/我的文档/下载/程序目录/接收保存目录/日志目录/共享目录）与“浏览保存目录...”，选择后立即写回设置。
+  - 口令显示/隐藏：共享会话设置页与远端共享页密码框均增加「显示/隐藏」按钮。
+  - 历史自动回填：目标 IP 下拉自动选中最近使用项；共享端口/保存目录在修改与退出时写回 INI；共享页保存目录由 `GSettings.SaveDir` 初始化。
+  - 日志时间与容量：`uLog.FormatLogTime` 钳制小时 00–23 并统一 `hh:nn:ss.zzz`；单日 CSV 达 8MB 自动滚动分片（最多 4 片），超出后停止落盘；实时日志页时间列改用同一格式化。
+  - 界面健壮性：`Application.OnException := AppException`（防重入；`EOutOfMemory` 只记日志不弹窗，杜绝“内存资源不足”无限弹窗）；`FitStatusPanels` 增加签名缓存（未变化不重建 7 个 TBitmap）；删除重复/死控件 `pbChart`，修正 `pbChartPaint` 悬空语句。
+  - 编译警告清理：`uSender.TransferItem` 的 `Offset` 显式初始化；`uWebBridge` 未用变量清理。
+  - 版本号 0.14→0.15：`uModels.APP_VERSION`、主程序 DPR 头注释、关于/标题/README 同步为 V0.15。
 
 - **V0.14**：
   - 共享下载改为「先探测元数据（RETR probe）再按需传输」：本地已有同名同内容文件时零数据块跳过并保留原文件（此前仍会整文件下载后丢弃），同名不同内容仍自动另存为「名称 (1).扩展名」；未命中重名时仅多一次轻量探测往返。

@@ -2,6 +2,8 @@ unit MainForm;
 
 { 主窗体：发送 / 接收 / 远端共享 / 运行日志 / 曲线 / 设置 + 菜单 + 状态栏
   设计期组件全部布置在 MainForm.dfm 中，代码不做任何界面控件创建（仅设值与刷新）。
+  V0.15：Forms.MainFormOnTaskbar=True 修复任务栏预览成弹窗；共享会话日志延迟记账+探测节流根治风暴；
+  状态栏第 7 段共享监听反馈；共享页口令显示/隐藏；保存目录右键常用目录一级；AppException 防 OOM 弹窗。
   V0.14：共享下载改为 probe 探测 + 按需传输（同内容重名零数据块跳过）；状态栏/日志/重名提示沿用 V0.13。
   V0.13：设置页为「左侧树状分支 + 右侧设计期 Frame」（uFrame*.pas，7 个 Frame 直接
   布置在 MainForm.dfm 中，控件全部设计期创建）；仅「接收保存目录」与「共享本地保存目录」
@@ -21,7 +23,7 @@ uses
   IdHTTPServer, IdContext, uModels, uLog, uProtocol, IdBaseComponent, IdComponent,
   StToastManager, Buttons, FileCtrl,
   W11Buttons, W11Edits, W11Lists, W11Range, W11StatusBar, W11Window,
-  StTimeEdit, InlineEdit_vcl, uShareSession, uFrameShareBrowse,
+  InlineEdit_vcl, uShareSession, uFrameShareBrowse,
   uFrameNet, uFrameBandwidth, uFrameSecurity, uFrameShare, uFrameUi,
   uFrameInfo, uFrameAbout;
 
@@ -32,6 +34,8 @@ type
     miExit: TMenuItem;
     miTools: TMenuItem;
     miOpenSaveDir: TMenuItem;
+    miShareSettings: TMenuItem;
+    miBrowseShare: TMenuItem;
     miOpenLogDir: TMenuItem;
     miHelpMenu: TMenuItem;
     miHelpDoc: TMenuItem;
@@ -99,7 +103,6 @@ type
     pnlChartTop: TPanel;
     btnShowChart: TW11Button;
     lblChartHint: TLabel;
-    pbChart: TPaintBox;
     imgChart: TImage;                         // 设计期 DFM 控件：整幅位图直接显示
     tmrChart: TTimer;
     btnExitApp: TW11Button;
@@ -125,7 +128,6 @@ type
     lblRecvPct: TLabel;
     { --- 方案 B：远端共享页签 / 设置页共享子页签（全部设计期创建） --- }
     tsShare: TTabSheet;
-    pnlShareBrowse: TPanel;
     pnlSettingsNav: TPanel;
     tvSettings: TTreeView;
     splSettings: TSplitter;
@@ -198,6 +200,7 @@ type
     procedure pbChartPaint(Sender: TObject);
     { --- V0.11：InlineEdit 右键菜单（含常用目录） --- }
     procedure inlndtSaveDirLabelContext(Sender: TObject; X, Y: Integer);
+    procedure inlndtSaveDirChange(Sender: TObject);
     procedure miSaveDirCommonClick(Sender: TObject);
   private
     FSendCountCache: Integer;
@@ -346,12 +349,15 @@ type
     function TaskbarProgressHrState: HRESULT;
     function TaskbarProgressHrValue: HRESULT;
   private
+    FLastStatusSig: string;
     procedure FitStatusPanels;
     procedure AppMessage(var Msg: TMsg; var Handled: Boolean);
+    procedure AppException(Sender: TObject; E: Exception);
   end;
 
 var
   FrmMain: TMainForm;
+  GAppExceptionBusy: Boolean = False;
 
 implementation
 
@@ -435,10 +441,13 @@ end;
 
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
-  FrameShareBrowse.InitFrame;
-  FrameShareBrowse.OnShareDone := ShareDonePrompt;
   Application.Title := APP_NAME + ' ' + APP_VERSION;
+  // V0.15：全局异常兜底。默认 TApplication 会反复弹模态 MessageBox（内存不足时
+  // 弹窗本身继续分配内存，形成"内存资源不足，无法处理此命令"无限弹窗），
+  // 这里改为只记录日志/非模态 Toast；EOutOfMemory 绝不弹窗。
+  Application.OnException := AppException;
   // V0.11：StControls TStToast 组件在 MainForm.dfm 设计期创建并配置，代码不再创建任何界面组件。
+  // V0.15：必须先 LoadSettings，再让各 Frame 读取配置（此前先 InitFrame 导致共享保存目录为空）。
   LoadSettings;
   ApplyShareServer;
   // DFM 不再写死端口，启动时按设置初始化 Indy 的默认监听端口；
@@ -450,6 +459,8 @@ begin
   FFrameInfo.OnToast := ShowToast;
   LoadToControls;
   InitSettingsUI;
+  FrameShareBrowse.OnShareDone := ShareDonePrompt;
+  FrameShareBrowse.InitFrame;
   DragAcceptFiles(Handle, True);
   { V0.8：恢复原生 TPageControl 渲染，不再 OwnerDraw。
     原生页签无法单独设字体/颜色，提醒改用 Caption 文字标记（见 MarkTabAlert），
@@ -497,7 +508,6 @@ begin
   pgbRecv.Max := 1000;
   // 曲线页也只用 DFM 内置控件：TImage 显示整幅离屏位图，TImage 的图片
   // 替换本身是原子的，不再创建任何 TCustomControl 派生控件。
-  pbChart.Visible := False;
   imgChart.Visible := True;
   { V0.7：启动时不再枚举网卡。原来这里用 GStack.LocalAddresses，
     设置页 RefreshMachineInfo 又用 GetAdaptersInfo，等于枚举两遍。
@@ -547,6 +557,7 @@ begin
   if FrameShareBrowse <> nil then FrameShareBrowse.CleanupFrame;
   DragAcceptFiles(Handle, False);
   Application.OnMessage := nil;
+  Application.OnException := nil;
   // 先停 UI 定时器，避免窗体销毁过程中计时器回调继续访问已释放的控件/位图。
   if tmrRefresh <> nil then tmrRefresh.Enabled := False;
   if tmrChart <> nil then tmrChart.Enabled := False;
@@ -566,6 +577,11 @@ begin
   end;
   tcpReceiver.Active := False;
   httpWeb.Active := False;
+  tcpShare.Active := False;
+  try
+    SaveSettings;
+  except
+  end;
   FreeRecvTreeStructs;
   FreeTreeStructs;
   FChartBmp.Free;
@@ -867,8 +883,10 @@ begin
     finally
       cbxTarget.Items.EndUpdate;
     end;
-    // V0.13：不再强行塞入 127.0.0.1 / 本机 IP 作为默认目标，也不自动选中历史项；
-    // 下拉列表只保留历史上真实发送过的地址，首次使用保持空白，由用户填写对方 IP/主机名。
+    // V0.15：保留历史真实发送过的地址，并自动填入上次使用的地址（历史第一项）；
+    // 不再塞入 127.0.0.1 / 本机 IP 作为默认目标，首次使用仍为空白。
+    if cbxTarget.Items.Count > 0 then
+      SetComboText(cbxTarget, cbxTarget.Items[0]);
   finally
     SL.Free;
   end;
@@ -1289,6 +1307,7 @@ begin
     inlndtSaveDir.Text := DirSel;
     GSettings.SaveDir := DirSel;
     ForceDirectories(GSettings.SaveDir);
+    SaveSettings;
   end;
 end;
 
@@ -1345,6 +1364,32 @@ end;
 
 { 标准 TSplitter 没有 OnDblClick/OnMouseDown 发布事件，改用应用级消息钩子：
    双击落在 splRecv 上时切换树的折叠/恢复（同时不交给 TSplitter 去开始拖动）。 }
+procedure TMainForm.AppException(Sender: TObject; E: Exception);
+begin
+  // 防重入：异常处理器内部再抛异常（尤其 OOM）时直接退出，绝不递归弹窗
+  if GAppExceptionBusy then Exit;
+  GAppExceptionBusy := True;
+  try
+    try
+      if E is EOutOfMemory then
+        LogSimple('ERROR', '内存不足',
+          '捕获未处理的 EOutOfMemory：已抑制错误弹窗并保留当前状态，请查看日志/关闭占用内存的程序')
+      else if not (E is EAbort) then
+      begin
+        LogSimple('ERROR', '未处理异常',
+          E.ClassName + ': ' + E.Message, llError);
+        try
+          ShowToast('程序异常：' + E.Message, tkError);
+        except
+        end;
+      end;
+    except
+    end;
+  finally
+    GAppExceptionBusy := False;
+  end;
+end;
+
 procedure TMainForm.AppMessage(var Msg: TMsg; var Handled: Boolean);
 var
   Pt: TPoint;
@@ -1368,21 +1413,27 @@ end;
    - 文本长的段（总进度、接收服务端口）不会因固定宽度被截断。 }
 procedure TMainForm.FitStatusPanels;
 const
-  MINW: array[0..5] of Integer = (170, 110, 110, 220, 115, 115);
-  ORDER: array[0..5] of Integer = (1, 2, 4, 5, 0, 3);
+  MINW: array[0..6] of Integer = (150, 100, 100, 200, 108, 108, 108);
+  ORDER: array[0..6] of Integer = (1, 2, 4, 5, 6, 0, 3);
 var
-  Need: array[0..5] of Integer;
+  Need: array[0..6] of Integer;
   I, K, Sum, ClientW, Extra, Deficit, Take, Cur: Integer;
+  Sig: string;
 begin
-  if (sbMain = nil) or (sbMain.Panels.Count < 6) then Exit;
+  if (sbMain = nil) or (sbMain.Panels.Count < 7) then Exit;
   ClientW := sbMain.ClientWidth;
   if ClientW <= 0 then Exit;
 
-  for I := 0 to 5 do
+  // V0.15 性能：仅当状态栏文本或宽度变化时才重新测量（原实现每 100ms 创建 7 个 TBitmap）
+  Sig := IntToStr(ClientW);
+  for I := 0 to 6 do Sig := Sig + #1 + sbMain.Panels[I].Text;
+  if Sig = FLastStatusSig then Exit;
+  FLastStatusSig := Sig;
+  for I := 0 to 6 do
     Need[I] := MeasureTextWidth(Self.Font, sbMain.Panels[I].Text) + 16;
 
   Sum := 0;
-  for I := 0 to 5 do Sum := Sum + Need[I];
+  for I := 0 to 6 do Sum := Sum + Need[I];
 
   if Sum < ClientW then
   begin
@@ -1390,14 +1441,14 @@ begin
     Extra := ClientW - Sum;
     Need[3] := Need[3] + Extra div 2;
     Extra := Extra - Extra div 2;
-    for I := 0 to 5 do
-      Need[I] := Need[I] + Extra div 6;
+    for I := 0 to 6 do
+      Need[I] := Need[I] + Extra div 7;
   end
   else if Sum > ClientW then
   begin
     // 先压速度/服务/网页等短段到最小，再压状态段，尽量保住总进度
     Deficit := Sum - ClientW;
-    for K := 0 to 5 do
+    for K := 0 to 6 do
     begin
       I := ORDER[K];
       if Deficit <= 0 then Break;
@@ -1409,7 +1460,7 @@ begin
     end;
   end;
 
-  for I := 0 to 5 do
+  for I := 0 to 6 do
   begin
     Cur := sbMain.Panels[I].Width;
     if Abs(Need[I] - Cur) > 4 then
@@ -1531,24 +1582,18 @@ var
     if Result > B then Result := B;
   end;
 begin
-  if imgChart <> nil then
-  begin
-    W := imgChart.ClientWidth;
-    H := imgChart.ClientHeight;
-  end
-  else
-  begin
-    W := pbChart.ClientWidth;
-    H := pbChart.ClientHeight;
-  end;
+  W := imgChart.ClientWidth;
+  H := imgChart.ClientHeight;
   L := 48; T := 28; R := W - 16; B := H - 30;
   if (R <= L) or (B <= T) then Exit;
 
   // 离屏绘制：先画满整幅位图再一次贴到 PaintBox，避免每 500ms 擦背景造成
   // "■ 发送 / ■ 接收"和当前速度文字持续闪动。
   if (FChartBmp.Width <> W) or (FChartBmp.Height <> H) then
+  begin
     FChartBmp.Width := W;
     FChartBmp.Height := H;
+  end;
   C := FChartBmp.Canvas;
   C.Brush.Color := clWhite;
   C.FillRect(Rect(0, 0, W, H));
@@ -1622,13 +1667,8 @@ begin
        FormatSpeed(FChartShare[FChartCount - 1])]))
   else
     C.TextOut(L + 250, 0, '点击"显示实时曲线"开始采样');
-  if imgChart <> nil then
-  begin
-    imgChart.Picture.Bitmap.Assign(FChartBmp);
-    imgChart.Invalidate;
-  end
-  else
-    pbChart.Canvas.Draw(0, 0, FChartBmp);
+  imgChart.Picture.Bitmap.Assign(FChartBmp);
+  imgChart.Invalidate;
 end;
 
 procedure TMainForm.btnShowChartClick(Sender: TObject);
@@ -1779,6 +1819,14 @@ begin
   pmSaveDir.Popup(P.X, P.Y);
 end;
 
+procedure TMainForm.inlndtSaveDirChange(Sender: TObject);
+var
+  D: string;
+begin
+  D := Trim(inlndtSaveDir.Text);
+  if D <> '' then GSettings.SaveDir := D;
+end;
+
 procedure TMainForm.miSaveDirCommonClick(Sender: TObject);
 var
   Dir: string;
@@ -1804,6 +1852,7 @@ begin
   end;
   inlndtSaveDir.Text := Dir;
   GSettings.SaveDir := Dir;
+  SaveSettings;
   ShowToast('已设置接收保存目录：' + Dir, tkSuccess);
 end;
 
@@ -2256,6 +2305,14 @@ begin
       IntToStr(StrToIntDef(FFrameNet.edtWebPort.Text, DEF_WEB_PORT)))
   else
     SetPanelText(sbMain.Panels[5], '网页端：关闭');
+  // V0.15：共享监听端口状态实时反馈（此前共享已监听但状态栏无任何提示）
+  if sbMain.Panels.Count >= 7 then
+  begin
+    if tcpShare.Active then
+      SetPanelText(sbMain.Panels[6], '共享：开 ' + IntToStr(GSettings.SharePort))
+    else
+      SetPanelText(sbMain.Panels[6], '共享：关闭');
+  end;
   { V0.12：接收保存目录下方常驻显示重名策略与最近一次处理结果 }
   Cur := '【重名处理】同名同内容：自动跳过重传，保留原文件；' +
     '同名不同内容：自动另存为「名称 (1).扩展名」，原文件绝不覆盖。';
@@ -2709,7 +2766,7 @@ var
   SizeTxt: string;
 begin
   // V0.13：日志列表与 CSV 的 15 个字段一一对应，界面直接展示完整细节（会话/加密/SHA/路径）
-  Li.Caption := FormatDateTime('hh:nn:ss.zzz', R.Time);
+  Li.Caption := FormatLogTime(R.Time);
   Li.SubItems.Add(LogLevelText(R.Level));
   Li.SubItems.Add(R.Protocol);
   Li.SubItems.Add(R.Event);
@@ -3633,7 +3690,6 @@ end;
 
 procedure TMainForm.miRecvRemoveClick(Sender: TObject);
 var
-  __fi10: Integer;
   Sess, Rel: string;
   IsDir: Boolean;
 begin
@@ -3809,6 +3865,18 @@ end;
 procedure TMainForm.tcpShareExecute(AContext: TIdContext);
 begin
   HandleShareSession(AContext);
+  // V0.15：Indy10 的 TIdTCPServer.DoExecute 会在 Connection.Connected 仍为真时循环重入 OnExecute。
+  // 由于 Connected 只要 IOHandler.InputBuffer 还有残留字节就返回 True（即使套接字已关闭），
+  // 必须在会话结束后强制清空缓冲并关闭 IOHandler，确保每个 TCP 连接只处理一次会话，
+  // 彻底杜绝“断开/连接/断开/连接”日志风暴与重复握手。
+  try
+    if AContext.Connection.IOHandler <> nil then
+    begin
+      AContext.Connection.IOHandler.InputBuffer.Clear;
+      AContext.Connection.IOHandler.Close;
+    end;
+  except
+  end;
 end;
 
 procedure TMainForm.miShareSettingsClick(Sender: TObject);

@@ -103,6 +103,15 @@ object FrameShareBrowse: TFrameShareBrowse
       ParentFont = False
       PasswordChar = '*'
     end
+    object btnShowPass: TW11Button
+      Left = 662
+      Top = 12
+      Width = 54
+      Height = 25
+      Caption = '#26174#31034'
+      TabOrder = 6
+      OnClick = btnShowPassClick
+    end
     object btnConnect: TW11Button
       Left = 848
       Top = 12
@@ -130,7 +139,10 @@ object FrameShareBrowse: TFrameShareBrowse
       Top = 50
       Width = 746
       Height = 25
+      PopupMenu = pmSaveDir
       TabOrder = 4
+      ShowContextMenu = False
+      OnChange = edtSaveDirChange
     end
     object btnPickSave: TW11Button
       Left = 870
@@ -431,6 +443,53 @@ object FrameShareBrowse: TFrameShareBrowse
     object miDisconnect: TMenuItem
       Caption = #26029#24320#36830#25509
       OnClick = miDisconnectClick
+    end
+  end
+  object pmSaveDir: TPopupMenu
+    Left = 808
+    Top = 16
+    object miSaveDirBrowse: TMenuItem
+      Caption = '#27983#35272#20445#23384#30446#24405...'
+      Tag = 0
+      OnClick = miSaveDirClick
+    end
+    object miSaveDirSep: TMenuItem
+      Caption = '-'
+    end
+    object miSaveDirDesktop: TMenuItem
+      Caption = '#26700#38754'
+      Tag = 1
+      OnClick = miSaveDirClick
+    end
+    object miSaveDirDocs: TMenuItem
+      Caption = '#25105#30340#25991#26723'
+      Tag = 2
+      OnClick = miSaveDirClick
+    end
+    object miSaveDirDownloads: TMenuItem
+      Caption = '#19979#36733'
+      Tag = 3
+      OnClick = miSaveDirClick
+    end
+    object miSaveDirApp: TMenuItem
+      Caption = '#31243#24207#30446#24405'
+      Tag = 4
+      OnClick = miSaveDirClick
+    end
+    object miSaveDirSave: TMenuItem
+      Caption = '#25509#25910#20445#23384#30446#24405'
+      Tag = 5
+      OnClick = miSaveDirClick
+    end
+    object miSaveDirLog: TMenuItem
+      Caption = '#26085#24535#30446#24405'
+      Tag = 6
+      OnClick = miSaveDirClick
+    end
+    object miSaveDirShare: TMenuItem
+      Caption = '#20849#20139#30446#24405'
+      Tag = 7
+      OnClick = miSaveDirClick
     end
   end
   object dlgUpload: TOpenDialog

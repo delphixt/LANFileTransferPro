@@ -41,6 +41,8 @@ type
   TLogRecArray = array of TLogRec;
 
 function LogLevelText(ALevel: TLogLevel): string;
+{ V0.15：统一日志时间格式（严格 00..23 时），杜绝 28 点/32 点等越界时间显示 }
+function FormatLogTime(const ATime: TDateTime): string;
 procedure LogWrite(const R: TLogRec);
 procedure LogSimple(const AEvent, AResult, ADetail: string;
   ALevel: TLogLevel = llInfo);
@@ -55,6 +57,9 @@ uses
 
 const
   LOG_RING = 400; // 内存环形缓冲条数
+  // V0.15：单日日志分片上限，防止异常刷屏把磁盘写爆（旧版单文件曾达 280MB / 121 万行）
+  MAX_CSV_FILE_BYTES = 8 * 1024 * 1024; // 单个分片 8MB
+  MAX_CSV_PARTS = 4;                    // 每日最多 4 个分片（约 32MB），超出后仅保留内存环
 
 var
   Lock: TCriticalSection = nil;          // 保护内存环与序号（持有时间极短）
@@ -66,6 +71,7 @@ var
   FCsvStream: TFileStream = nil;
   FCsvDate: string = '';
   FCsvPath: string = '';
+  FCsvPart: Integer = 0;
 
 function LogLevelText(ALevel: TLogLevel): string;
 begin
@@ -77,6 +83,24 @@ begin
   end;
 end;
 
+function FormatLogTime(const ATime: TDateTime): string;
+var
+  H, M, S, MS: Word;
+  T: TDateTime;
+begin
+  Result := '00:00:00.000';
+  try
+    T := Frac(ATime);
+    if T < 0 then T := T + 1;
+    if (T < 0) or (T >= 1) then T := 0;
+    DecodeTime(T, H, M, S, MS);
+    if H > 23 then H := 23;
+    Result := Format('%.2d:%.2d:%.2d.%.3d', [H, M, S, MS]);
+  except
+    Result := '00:00:00.000';
+  end;
+end;
+
 function CsvCell(const S: string): string;
 begin
   Result := '"' + StringReplace(S, '"', '""', [rfReplaceAll]) + '"';
@@ -85,7 +109,7 @@ end;
 function LogCsvLine(const R: TLogRec): string;
 begin
   Result :=
-    CsvCell(FormatDateTime('yyyy-mm-dd hh:nn:ss.zzz', R.Time)) + ',' +
+    CsvCell(FormatDateTime('yyyy-mm-dd', R.Time) + ' ' + FormatLogTime(R.Time)) + ',' +
     CsvCell(LogLevelText(R.Level)) + ',' +
     CsvCell(R.Event) + ',' +
     CsvCell(R.FileName) + ',' +
@@ -140,10 +164,70 @@ begin
   WriteUtf8(AFs, LogCsvLine(R) + #13#10);
 end;
 
+function CsvPartPath(const ABasePath: string; APart: Integer): string;
+begin
+  if APart <= 0 then
+    Result := ABasePath
+  else
+    Result := ChangeFileExt(ABasePath, '') + '_' + IntToStr(APart) + '.csv';
+end;
+
+{ 打开当日可用分片：续写未满的已有分片；都满则创建新分片；超过 MAX_CSV_PARTS 返回 nil }
+procedure OpenCsvPart(const ABasePath, ADayStr: string);
+var
+  Part: Integer;
+  Path: string;
+  FS: TFileStream;
+begin
+  FCsvStream := nil;
+  FCsvPart := 0;
+  for Part := 0 to MAX_CSV_PARTS - 1 do
+  begin
+    Path := CsvPartPath(ABasePath, Part);
+    if TFile.Exists(Path) then
+    begin
+      try
+        FS := TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone);
+      except
+        FS := nil;
+      end;
+      if FS = nil then Exit;
+      if FS.Size < MAX_CSV_FILE_BYTES then
+      begin
+        FS.Seek(0, soFromEnd);
+        FCsvStream := FS;
+        FCsvPart := Part;
+        FCsvPath := Path;
+        FCsvDate := ADayStr;
+        if FS.Size = 0 then WriteCsvHeader(FS);
+        Exit;
+      end;
+      FS.Free;
+    end
+    else
+    begin
+      try
+        FS := TFileStream.Create(Path, fmCreate);
+      except
+        FS := nil;
+      end;
+      if FS = nil then Exit;
+      WriteCsvHeader(FS);
+      FCsvStream := FS;
+      FCsvPart := Part;
+      FCsvPath := Path;
+      FCsvDate := ADayStr;
+      Exit;
+    end;
+  end;
+  // 所有分片都达到上限：停止当日落盘（内存环仍可查看最近 400 条），避免无限增长
+  FCsvPart := MAX_CSV_PARTS;
+end;
+
 procedure LogWrite(const R: TLogRec);
 var
   Rec: TLogRec;
-  DayStr, Path: string;
+  DayStr, Path, BasePath: string;
 begin
   // 1) 内存环 + 序号：持锁时间极短，界面线程 LogSnapshot 不会被磁盘 I/O 阻塞
   Lock.Enter;
@@ -164,22 +248,30 @@ begin
     try
       try
         DayStr := FormatDateTime('yyyymmdd', Rec.Time);
-        Path := TPath.Combine(GSettings.LogDir, 'transfer_' + DayStr + '.csv');
-        if (FCsvStream = nil) or (FCsvDate <> DayStr) or (FCsvPath <> Path) then
+        BasePath := TPath.Combine(GSettings.LogDir, 'transfer_' + DayStr + '.csv');
+        if (FCsvStream = nil) or (FCsvDate <> DayStr) then
         begin
           FreeAndNil(FCsvStream);
-          FCsvDate := DayStr;
-          FCsvPath := Path;
           ForceDirectories(GSettings.LogDir);
-          if TFile.Exists(Path) then
-            FCsvStream := TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone)
-          else
-            FCsvStream := TFileStream.Create(Path, fmCreate);
-          FCsvStream.Seek(0, soFromEnd);
-          if FCsvStream.Size = 0 then
+          OpenCsvPart(BasePath, DayStr);
+        end
+        else if FCsvStream.Size >= MAX_CSV_FILE_BYTES then
+        begin
+          // 当前分片写满：滚动到下一分片；最后一个分片也满则停止写盘
+          FreeAndNil(FCsvStream);
+          if FCsvPart + 1 < MAX_CSV_PARTS then
+          begin
+            FCsvStream := TFileStream.Create(CsvPartPath(BasePath, FCsvPart + 1), fmCreate);
+            Inc(FCsvPart);
+            FCsvPath := CsvPartPath(BasePath, FCsvPart);
+            FCsvDate := DayStr;
             WriteCsvHeader(FCsvStream);
+          end
+          else
+            FCsvPart := MAX_CSV_PARTS;
         end;
-        WriteCsvRecord(FCsvStream, Rec);
+        if (FCsvStream <> nil) and (FCsvPart < MAX_CSV_PARTS) then
+          WriteCsvRecord(FCsvStream, Rec);
       except
         // 落盘失败不影响传输主流程（内存环仍保留记录）；关闭句柄以便下次重试
         FreeAndNil(FCsvStream);

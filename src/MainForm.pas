@@ -2,6 +2,9 @@ unit MainForm;
 
 { 主窗体：发送 / 接收 / 远端共享 / 运行日志 / 曲线 / 设置 + 菜单 + 状态栏
   设计期组件全部布置在 MainForm.dfm 中，代码不做任何界面控件创建（仅设值与刷新）。
+  V0.17：tvSettingsChange 签名与 OnChange 对齐（编译报错修复）；设置关闭时无条件保存、复选框立即落盘；
+  接收服务/网页端默认关闭；删 LVS/TVS_EX_DOUBLEBUFFER 修复页签重绘残留；接收端说明文字动态高度；
+  大文件校验实时反馈（状态栏/日志/树节点 + 独立校验进度）；哈希引擎改 CNG BCrypt（约 5 倍提速）。
   V0.16：修复“未启用加密仍报密码校验失败”“常规发送 HELLO 风暴”“共享下载重试必败”“接收端页签重绘残留”；
   uModels.ShareKeyPassword 不再混入传输密码；共享客户端失败重连重建会话；AES-GCM nonce 改会话内递增序号；
   页面切换 pgcMainChange 末尾 RedrawWindow 强制重绘；资源改由 LanFileTransfer.rc 经 brcc32 生成（修复 LA30）。
@@ -172,7 +175,7 @@ type
     procedure ApplyShareServer;
     procedure miShareSettingsClick(Sender: TObject);
     procedure miBrowseShareClick(Sender: TObject);
-    procedure tvSettingsChange(Sender: TObject);
+    procedure tvSettingsChange(Sender: TObject; Node: TTreeNode);
     procedure httpWebCommandGet(AContext: TIdContext;
       ARequestInfo: TIdHTTPRequestInfo; AResponseInfo: TIdHTTPResponseInfo);
     procedure tmrRefreshTimer(Sender: TObject);
@@ -391,6 +394,26 @@ begin
   finally Bmp.Free; end;
 end;
 
+{ V0.17：按控件宽度测量自动换行后的文本高度，避免说明文字被固定高度裁切 }
+function MeasureWrappedHeight(F: TFont; const S: string; AWidth: Integer): Integer;
+var
+  Bmp: TBitmap;
+  R: TRect;
+begin
+  Result := 0;
+  if (S = '') or (AWidth <= 0) then Exit;
+  Bmp := TBitmap.Create;
+  try
+    Bmp.Canvas.Font := F;
+    R := Rect(0, 0, AWidth, 0);
+    DrawText(Bmp.Canvas.Handle, PChar(S), -1, R,
+      DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
+    Result := R.Bottom - R.Top;
+  finally
+    Bmp.Free;
+  end;
+end;
+
 function ComboText(CB: TComboBox): string;
 begin
   // V0.13：目标地址改为可编辑 TComboBox；有选中历史项时取该项，否则取用户输入文本
@@ -416,29 +439,12 @@ begin
   end;
 end;
 
-{ ListView 扩展样式：双缓冲（避免整行重绘时的闪烁） }
+{ 刷新预算：单次刷新最多挂载的树节点数，把“涌入上千条”分摊到多帧 }
+{ V0.17：已删除 SetListViewDoubleBuffer / SetTreeViewDoubleBuffer 及 LVS/TVS_EX_DOUBLEBUFFER
+  常量。实测该双缓冲样式与主题化 TPageControl 的 PaintPageAtOnce 叠加会导致切页旧页像素残留，
+  页签切换残留的根因即在此，禁止再启用。 }
 const
-  APPEND_BUDGET = 100; // 单次刷新最多挂载的树节点数：把"涌入上千条"分摊到多帧
-  LVM_SETEXTENDEDLISTVIEWSTYLE = $1036;
-  LVS_EX_DOUBLEBUFFER = $00010000;
-  TVM_SETEXTENDEDSTYLE = $112C;
-  TVS_EX_DOUBLEBUFFER = $0001;
-
-procedure SetListViewDoubleBuffer(const LV: TCustomListView);
-var
-  Style: Integer;
-begin
-  if LV = nil then Exit;
-  Style := SendMessage(LV.Handle, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, 0);
-  Style := Style or LVS_EX_DOUBLEBUFFER;
-  SendMessage(LV.Handle, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_DOUBLEBUFFER, Style);
-end;
-
-procedure SetTreeViewDoubleBuffer(const TV: TTreeView);
-begin
-  if TV = nil then Exit;
-  SendMessage(TV.Handle, TVM_SETEXTENDEDSTYLE, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
-end;
+  APPEND_BUDGET = 100;
 
 { ---------------- 窗体 ---------------- }
 
@@ -501,11 +507,10 @@ begin
   FillChar(FChartSend, SizeOf(FChartSend), 0);
   FillChar(FChartRecv, SizeOf(FChartRecv), 0);
   FillChar(FChartShare, SizeOf(FChartShare), 0);
-  // 双缓冲 + 关闭整窗重绘闪烁
-  SetListViewDoubleBuffer(lvRecv);
-  SetListViewDoubleBuffer(lvLog);
-  SetTreeViewDoubleBuffer(tvSend);
-  SetTreeViewDoubleBuffer(tvRecv);
+  // V0.17：移除 LVS_EX_DOUBLEBUFFER / TVS_EX_DOUBLEBUFFER。
+  // 在 Delphi 7（含主题化页签切换补丁）下，ListView/TreeView 的双缓冲扩展样式会在
+  // TPageControl 切换时保留旧页面的后台缓冲像素，导致“多个页面显示其他页面残留”。
+  // 实测清除该扩展样式后切页残留完全消失（见开发文档 V0.17 验证记录）。
   // 进度条使用 DFM 设计期的 VCL 原生 TProgressBar，只显示填充比例，不叠加百分比文字。
   pgbSend.Max := 1000;
   pgbRecv.Max := 1000;
@@ -546,7 +551,8 @@ begin
     启动阶段的端口异常只写日志，不弹模态窗阻断主界面。 }
   if not FMachineInfoLoaded then RefreshMachineInfo;
   FillHostCombo;
-  if (GSettings.TcpPort >= 1) and (GSettings.TcpPort <= 65535) then
+  // V0.17：接收服务与网页端默认关闭，只有用户在退出前明确开启并保存过的才会随启动恢复。
+  if GSettings.RecvEnabled and (GSettings.TcpPort >= 1) and (GSettings.TcpPort <= 65535) then
     ApplyServiceState(1, True);
   if GSettings.EnableWeb then
     ApplyServiceState(2, True);
@@ -581,6 +587,13 @@ begin
   tcpReceiver.Active := False;
   httpWeb.Active := False;
   tcpShare.Active := False;
+  // V0.17：退出前必须先把界面控件的当前值写回 GSettings 再落盘；
+  // 旧实现只调 SaveSettings，未点“保存设置并生效”的所有编辑（端口/密码/限速/共享等）
+  // 以及勾选的接收服务/网页端状态全部丢失，重启后回到旧值。
+  try
+    SaveFromControls;
+  except
+  end;
   try
     SaveSettings;
   except
@@ -772,24 +785,33 @@ begin
   end;
 end;
 
-procedure TMainForm.tvSettingsChange(Sender: TObject);
+procedure TMainForm.tvSettingsChange(Sender: TObject; Node: TTreeNode);
 var
-  Node: TTreeNode;
+  Sel: TTreeNode;
   Idx: Integer;
 begin
   if not FSettingsTreeReady then Exit;
-  Node := tvSettings.Selected;
-  if Node = nil then Exit;
-  if Node.Data = nil then
+  Sel := Node;
+  if Sel = nil then Sel := tvSettings.Selected;
+  if Sel = nil then Exit;
+  if Sel.Data = nil then
   begin
     // 选中分支节点：展开并跳到其第一个子项
-    Node.Expanded := True;
-    Node := Node.GetFirstChild;
-    if Node <> nil then
-      tvSettings.Selected := Node;
+    Sel.Expanded := True;
+    Sel := Sel.GetFirstChild;
+    if Sel <> nil then
+    begin
+      tvSettings.Selected := Sel;
+      if (Sel.Data <> nil) then
+      begin
+        Idx := Integer(Sel.Data) - 1;
+        if (Idx >= 0) and (Idx <= High(FSettingsFrames)) then
+          SelectSettingsFrame(Idx);
+      end;
+    end;
     Exit;
   end;
-  Idx := Integer(Node.Data) - 1;
+  Idx := Integer(Sel.Data) - 1;
   SelectSettingsFrame(Idx);
 end;
 
@@ -855,9 +877,16 @@ begin
   FFrameUi.LoadFromSettings;
   FFrameShare.LoadFromSettings;
   inlndtSaveDir.Text := GSettings.SaveDir;
-  edtTargetPort.Text := IntToStr(GSettings.TcpPort);
-  { V0.7：CheckBox.Checked 赋值会触发 OnClick，启动时不要因此启动网页服务。
-    临时摘掉事件，恢复后再由用户进入设置页按需启动。 }
+  // V0.17：目标主机与端口从设置恢复（不再每次启动回到默认 7878/历史第一项）
+  edtTargetPort.Text := IntToStr(GSettings.LastTargetPort);
+  { V0.7：CheckBox.Checked 赋值会触发 OnClick，启动时不要因此启动服务。
+    临时摘掉事件，恢复后再按配置决定是否启动。 }
+  chkEnableRecv.OnClick := nil;
+  try
+    chkEnableRecv.Checked := GSettings.RecvEnabled;
+  finally
+    chkEnableRecv.OnClick := chkEnableRecvClick;
+  end;
   chkEnableWeb.OnClick := nil;
   try
     chkEnableWeb.Checked := GSettings.EnableWeb;
@@ -865,6 +894,8 @@ begin
     chkEnableWeb.OnClick := chkEnableWebClick;
   end;
   FillHostCombo;
+  if Trim(GSettings.LastTargetHost) <> '' then
+    SetComboText(cbxTarget, Trim(GSettings.LastTargetHost));
 end;
 
 procedure TMainForm.FillHostCombo;
@@ -897,14 +928,22 @@ end;
 
 { 带宽限制：未勾选"限制"时输入框灰显，避免误以为 0 之外的数字生效 }
 procedure TMainForm.SaveFromControls;
+var
+  P: Integer;
 begin
   FFrameNet.SaveToSettings;
   FFrameSecurity.SaveToSettings;
   FFrameBandwidth.SaveToSettings;
   FFrameUi.SaveToSettings;
   FFrameShare.SaveToSettings;
-  GSettings.SaveDir := inlndtSaveDir.Text;
+  if Trim(inlndtSaveDir.Text) <> '' then
+    GSettings.SaveDir := Trim(inlndtSaveDir.Text);
+  GSettings.RecvEnabled := chkEnableRecv.Checked;
   GSettings.EnableWeb := chkEnableWeb.Checked;
+  GSettings.LastTargetHost := Trim(ComboText(cbxTarget));
+  P := StrToIntDef(Trim(edtTargetPort.Text), GSettings.LastTargetPort);
+  if (P >= 1) and (P <= 65535) then
+    GSettings.LastTargetPort := P;
 end;
 
 function TMainForm.ConfirmRunningGuard: Boolean;
@@ -1223,11 +1262,21 @@ end;
 procedure TMainForm.chkEnableRecvClick(Sender: TObject);
 begin
   ApplyServiceState(1);
+  GSettings.RecvEnabled := chkEnableRecv.Checked;
+  try
+    SaveSettings;
+  except
+  end;
 end;
 
 procedure TMainForm.chkEnableWebClick(Sender: TObject);
 begin
   ApplyServiceState(2);
+  GSettings.EnableWeb := chkEnableWeb.Checked;
+  try
+    SaveSettings;
+  except
+  end;
 end;
 
 procedure TMainForm.ApplyServiceState(AWhich: Integer; ASilent: Boolean);
@@ -1936,6 +1985,7 @@ var
   RecvVerifying: Boolean;
   RecvVerifyPct: Integer;
   I: Integer;
+  H: Integer;
   __fi6, __fi7, __fi8: Integer;
   NewInterval: Cardinal;
   It: TSendItem;
@@ -2332,6 +2382,17 @@ begin
   if GetRecvDupNotice <> '' then
     Cur := Cur + sLineBreak + GetRecvDupNotice;
   if lblDupHint.Caption <> Cur then lblDupHint.Caption := Cur;
+  // V0.17：接收页说明文字（重名策略 + 最近处理结果）按实际换行高度自动撑开，
+  // 旧实现固定 Height=42 且父面板只有 120 高，追加提示后第 2 行起被裁掉。
+  H := MeasureWrappedHeight(lblDupHint.Font, lblDupHint.Caption, lblDupHint.Width) + 4;
+  if H < 20 then H := 20;
+  if H > 68 then H := 68;
+  if lblDupHint.Height <> H then
+  begin
+    lblDupHint.Height := H;
+    if pnlRecvTop.Height <> lblDupHint.Top + H + 6 then
+      pnlRecvTop.Height := lblDupHint.Top + H + 6;
+  end;
   FitStatusPanels; // 文本变化后按实际宽度分配，避免截断/大片空白
   ApplySendButtonsState;
 

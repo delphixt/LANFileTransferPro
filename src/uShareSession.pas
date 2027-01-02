@@ -14,6 +14,10 @@ unit uShareSession;
        写命令逐条校验权限，未授权一律返回 READ_ONLY；
     5. 文件数据沿用 LANTCP v1.0 的 DATA 帧 + AES-256-GCM 分块加密，
        nonce = nonceBase(4) + 块偏移(8)，接收端做 SHA-256 整文件终验。
+  V0.17：
+     - 新增 HASHP 校验进度帧：RETR/STOR 请求带 prog=true 时，服务端整文件哈希
+       （探测/上传落盘校验）按 500ms 推送 cmd/stage/done/total/pct；
+     - RETRP/STORP 进度日志节流降为 1s；LIST/路径解析过滤上传临时文件 *.~sharetmp.*。
   V0.16：
      - RETR 数据帧 nonce 由随机 4 字节改为会话内单调递增序号（AUTH 后从 0 起）；
      - 共享口令不再拼接本机传输密码（ShareKeyPassword 仅返回共享访问口令）。
@@ -64,6 +68,8 @@ const
   CMD_REN_OK         = 'REN_OK';
   CMD_QUIT           = 'QUIT';
   CMD_SHARE_ERROR    = 'SHARE_ERROR';
+  { V0.17：服务端整文件 SHA-256 计算/校验期间推送的进度帧（仅当客户端请求 prog=true） }
+  CMD_HASH_PROG      = 'HASHP';
   ERR_READ_ONLY      = 'READ_ONLY';
   ERR_UNAUTHORIZED   = 'UNAUTHORIZED';
   ERR_PATH_DENIED    = 'PATH_DENIED';
@@ -242,6 +248,7 @@ begin
       Rest := '';
     end;
     if Seg = '..' then Exit;
+    if Pos('.~sharetmp.', LowerCase(Seg)) > 0 then Exit;
     if (Seg = '') or (Seg = '.') then
     begin
       if (Seg = '') and (Rest <> '') then Exit;
@@ -526,12 +533,58 @@ begin
 end;
 
 { 文件 SHA-256 缓存：按 路径 + 大小 + 修改时间 命中，避免 probe/续传时重复整文件哈希 }
-function CachedSha256ForFile(const APath: string; ASize: Int64): string;
+type
+  PServerHashProgCtx = ^TServerHashProgCtx;
+  TServerHashProgCtx = record
+    IO: TD7IO;
+    RelPath: string;
+    Stage: string;
+    Total: Int64;
+    LastSent: DWORD;
+  end;
+
+procedure ServerHashProgress(ADone: Int64; AData: Pointer);
+var
+  Ctx: PServerHashProgCtx;
+  Hdr: TJSONObject;
+  Pct: Integer;
+  NowTick: DWORD;
+begin
+  Ctx := PServerHashProgCtx(AData);
+  if (Ctx = nil) or (Ctx^.IO = nil) then Exit;
+  NowTick := GetTickCount;
+  // 底层哈希每约 700ms 才回调一次；这里保持同频推送，避免刷屏
+  if (ADone > 0) and (ADone < Ctx^.Total) and (NowTick - Ctx^.LastSent < 500) then Exit;
+  Ctx^.LastSent := NowTick;
+  if Ctx^.Total > 0 then
+    Pct := Integer(ADone * 100 div Ctx^.Total)
+  else
+    Pct := 100;
+  if Pct < 0 then Pct := 0;
+  if Pct > 100 then Pct := 100;
+  Hdr := JsonNew;
+  try
+    JsonPutStr(Hdr, 'cmd', CMD_HASH_PROG);
+    JsonPutStr(Hdr, 'path', Ctx^.RelPath);
+    JsonPutStr(Hdr, 'stage', Ctx^.Stage);
+    JsonPutInt(Hdr, 'done', ADone);
+    JsonPutInt(Hdr, 'total', Ctx^.Total);
+    JsonPutInt(Hdr, 'pct', Pct);
+    WriteCtrlFrame(Ctx^.IO, Hdr);
+  finally
+    Hdr.Free;
+  end;
+end;
+
+function CachedSha256ForFile(const APath: string; ASize: Int64;
+  AIO: TD7IO = nil; const ARelPath: string = '';
+  const AStage: string = ''): string;
 var
   Age: Integer;
   I, Slot, Count, OldestIdx: Integer;
   OldestTick: DWORD;
   Found: Boolean;
+  Ctx: TServerHashProgCtx;
 begin
   Age := FileAge(APath);
   Result := '';
@@ -555,7 +608,19 @@ begin
   end;
   if Found then Exit;
 
-  Result := HashSha256HexFile(APath);
+  // V0.17：计算大文件摘要期间向客户端推送 HASHP 进度帧（客户端界面/日志显示服务端校验实况），
+  // 同时避免客户端 120 秒等不到应答而误判超时失败。
+  if (AIO <> nil) and (ASize >= 64 * 1024 * 1024) then
+  begin
+    Ctx.IO := AIO;
+    Ctx.RelPath := ARelPath;
+    Ctx.Stage := AStage;
+    Ctx.Total := ASize;
+    Ctx.LastSent := 0;
+    Result := HashSha256HexFileProgressData(APath, ASize, @ServerHashProgress, @Ctx);
+  end
+  else
+    Result := HashSha256HexFile(APath);
   if (Result = '') or (Age = -1) or (ShareGuardLock = nil) then Exit;
   ShareGuardLock.Enter;
   try
@@ -677,7 +742,8 @@ begin
       while R = 0 do
       begin
         Name := SR.Name;
-        if (Name <> '.') and (Name <> '..') then
+        if (Name <> '.') and (Name <> '..') and
+           (Pos('.~sharetmp.', LowerCase(Name)) = 0) then
         begin
           if Count >= MAX_SHARE_ENTRIES then
           begin
@@ -752,9 +818,11 @@ var
   T0, LastLogTick: DWORD;
   RootIdx: Integer;
   SubRel: string;
+  ProgReq: Boolean;
 begin
   Rel := JsonStr(AReq, 'path');
   Probe := JsonBool(AReq, 'probe');
+  ProgReq := JsonBool(AReq, 'prog', False);
   Off64 := JsonInt(AReq, 'offset', 0);
   Offset := 0;
   Full := '';
@@ -794,7 +862,11 @@ begin
     FS := TFileStream.Create(Full, fmOpenRead or fmShareDenyWrite);
     FileSize := FS.Size;
     if Offset > FileSize then Offset := Integer(FileSize);
-    Sha := CachedSha256ForFile(Full, FileSize);
+    if ProgReq then
+      Sha := CachedSha256ForFile(Full, FileSize, IO, Rel,
+        '服务端计算文件 SHA-256（下载探测）')
+    else
+      Sha := CachedSha256ForFile(Full, FileSize);
     { V0.16：nonce 前缀改为会话内单调递增序号（4 字节大端），同一会话密钥下
       每个文件前缀唯一；旧实现每文件随机 4 字节，约 2^16 个文件即出现生日碰撞，
       相同密钥下 nonce 复用会破坏 AES-GCM 机密性与认证性。 }
@@ -858,7 +930,8 @@ begin
         end;
         Inc(Sent, PlainLen);
         Inc(Chunks);
-        if (GetTickCount - LastLogTick >= 250) or (Sent >= FileSize) then
+        { V0.17：服务端进度日志降频为 1 秒一条（原 250ms，避免大文件日志暴涨） }
+        if (GetTickCount - LastLogTick >= 1000) or (Sent >= FileSize) then
         begin
           LastLogTick := GetTickCount;
           ShareLog('RETRP', '发送中', Rel, Sent, Sha,
@@ -917,6 +990,8 @@ var
   T0, LastLogTick: DWORD;
   Overwritten: Boolean;
   RootIdx: Integer;
+  ProgReq: Boolean;
+  ProgCtx: TServerHashProgCtx;
   SubRel: string;
 begin
   FS := nil;
@@ -936,6 +1011,7 @@ begin
       Size := JsonInt(AReq, 'size', 0);
       Sha := LowerCase(JsonStr(AReq, 'sha256'));
       NonceB64 := JsonStr(AReq, 'nonce');
+      ProgReq := JsonBool(AReq, 'prog', False);
 
       if not PermAllowed(SHARE_PERM_UPLOAD) then
       begin
@@ -1049,7 +1125,8 @@ begin
             if PlainLen > 0 then FS.WriteBuffer(Plain[0], Integer(PlainLen));
             Inc(Done, PlainLen);
             Inc(Chunks);
-            if (GetTickCount - LastLogTick >= 250) or (Done >= Size) then
+            { V0.17：服务端上传进度日志降频为 1 秒一条 }
+            if (GetTickCount - LastLogTick >= 1000) or (Done >= Size) then
             begin
               LastLogTick := GetTickCount;
               ShareLog('STORP', '接收中', Rel, Done, Sha,
@@ -1079,7 +1156,20 @@ begin
 
       FS.Free;
       FS := nil;
-      if LowerCase(HashSha256HexFile(TmpPath)) <> Sha then
+      // V0.17：上传落盘后服务端整文件校验同样推送进度帧（客户端不再“上传 100% 后假死”）
+      if ProgReq and (Size >= 64 * 1024 * 1024) then
+      begin
+        ProgCtx.IO := IO;
+        ProgCtx.RelPath := Rel;
+        ProgCtx.Stage := '服务端校验上传文件 SHA-256';
+        ProgCtx.Total := Size;
+        ProgCtx.LastSent := 0;
+        GotSha := LowerCase(HashSha256HexFileProgressData(TmpPath, Size,
+          @ServerHashProgress, @ProgCtx));
+      end
+      else
+        GotSha := LowerCase(HashSha256HexFile(TmpPath));
+      if GotSha <> Sha then
         raise Exception.Create('SHA-256 verify failed');
       if FileExists(Full) then
       begin

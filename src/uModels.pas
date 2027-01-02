@@ -16,7 +16,7 @@ uses
 const
   { 版本与协议常量 }
   APP_NAME       = '网驿 . 局域网高速加密传输工具';
-  APP_VERSION    = 'V0.16';
+  APP_VERSION    = 'V0.17';
   PROTO_VERSION  = '1.0';
   DEF_TCP_PORT   = 7878;   // 原生 TCP 协议端口
   DEF_WEB_PORT   = 8090;   // 网页桥接端口（HTTP）
@@ -103,6 +103,7 @@ type
     Verifying: Boolean;       // 正在做整文件 SHA-256 终验（UI 显示"校验中"）
     VerifyDone: Int64;        // 已校验字节数
     VerifyPct: Integer;       // 已校验百分比 0..100
+    LastVerifyLogPct: Integer; // V0.17：上一次写入校验进度日志的百分比（每 5% 一条）
     TaskId: string;           // 批次任务 ID（发送端每次发送任务生成，用于识别重连）
     SupportsVerify: Boolean;  // 对端 HELLO 带 task，支持 VERIFY 进度帧（V0.4）
     Interrupted: Boolean;     // 连接被新连接接管或中途断开，记录保留、可续传
@@ -182,7 +183,10 @@ type
     SaveDir: string;          // 接收保存目录（同时是网页下载共享目录）
     Password: string;         // 传输密码（同时用于 AES 密钥派生）
     EnableCrypto: Boolean;    // 默认是否加密
-    EnableWeb: Boolean;       // 是否启用网页桥接
+    EnableWeb: Boolean;       // 是否启用网页桥接（V0.17：默认关闭）
+    RecvEnabled: Boolean;     // 是否启用内置 TCP 接收服务（V0.17：默认关闭）
+    LastTargetHost: string;   // 发送页最近填写的目标地址（V0.17：退出时保存）
+    LastTargetPort: Integer;  // 发送页最近填写的目标端口（V0.17：退出时保存）
     LogDir: string;
     HostHistory: string;      // 历史接收端地址（'|' 分隔，最近在前）
     SendLimitKB: Integer;     // 发送限速 KB/s，0 = 不限速
@@ -813,7 +817,13 @@ begin
       TPath.Combine(ExtractFilePath(ParamStr(0)), 'Received'));
     GSettings.Password    := Ini.ReadString('Security', 'Password', '');
     GSettings.EnableCrypto := Ini.ReadBool('Security', 'EnableCrypto', False);
-    GSettings.EnableWeb   := Ini.ReadBool('Web', 'EnableWeb', True);
+    // V0.17：接收服务与网页端默认关闭；只有用户显式开启并保存过才为 True
+    GSettings.EnableWeb   := Ini.ReadBool('Web', 'EnableWeb', False);
+    GSettings.RecvEnabled := Ini.ReadBool('Recv', 'Enabled', False);
+    GSettings.LastTargetHost := Ini.ReadString('Net', 'LastHost', '');
+    GSettings.LastTargetPort := Ini.ReadInteger('Net', 'LastPort', DEF_TCP_PORT);
+    if (GSettings.LastTargetPort < 1) or (GSettings.LastTargetPort > 65535) then
+      GSettings.LastTargetPort := DEF_TCP_PORT;
     GSettings.LogDir      := Ini.ReadString('Log', 'LogDir',
       TPath.Combine(ExtractFilePath(ParamStr(0)), 'logs'));
     GSettings.HostHistory := Ini.ReadString('Net', 'HostHistory', '');
@@ -854,6 +864,9 @@ begin
     Ini.WriteString('Security', 'Password', GSettings.Password);
     Ini.WriteBool('Security', 'EnableCrypto', GSettings.EnableCrypto);
     Ini.WriteBool('Web', 'EnableWeb', GSettings.EnableWeb);
+    Ini.WriteBool('Recv', 'Enabled', GSettings.RecvEnabled);
+    Ini.WriteString('Net', 'LastHost', GSettings.LastTargetHost);
+    Ini.WriteInteger('Net', 'LastPort', GSettings.LastTargetPort);
     Ini.WriteString('Log', 'LogDir', GSettings.LogDir);
     Ini.WriteString('Net', 'HostHistory', GSettings.HostHistory);
     Ini.WriteInteger('Transfer', 'SendLimitKB', GSettings.SendLimitKB);

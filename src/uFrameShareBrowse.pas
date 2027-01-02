@@ -1,6 +1,8 @@
 unit uFrameShareBrowse;
 
-{ 方案 B：远端共享浏览与选择性接收 Frame（V0.16，设计期嵌入主窗体 tsShare，接收端主动连接共享方）
+{ 方案 B：远端共享浏览与选择性接收 Frame（V0.17，设计期嵌入主窗体 tsShare，接收端主动连接共享方）
+  V0.17：SetVerifyHandler 接入校验进度回调，状态栏显示「SHA-256 校验中 xx%（a / b）」；
+         SHAREP 进度日志节流 2s、Synchronize 节流 100ms，校验期间不再一直显示“传输中”。
   V0.16：批量下载单个文件失败不再中断整批，统计成功/失败数并在结束时统一提示；
          单文件重试由 TShareClient 断线重建会话后重试。
   权限由共享方授权：基础只读（浏览/下载），可选上传、覆盖、新建目录、删除。
@@ -69,6 +71,9 @@ type
     FCancelled: Boolean;
     FConnLost: Boolean;
     FPerms: Integer;
+    { V0.17：大文件本地 SHA-256 校验（下载终验 / 上传前哈希 / 同名文件校验）进度 }
+    FVerifyDone, FVerifyTotal: Int64;
+    FLastVerifySyncTick: DWORD;
     procedure SyncFinish;
     procedure SyncProgress;
     procedure AddFile(const ARel: string; ASize: Int64);
@@ -84,6 +89,7 @@ type
       const ALocalFile: string = ''; const ANewName: string = '');
     destructor Destroy; override;
     procedure ReportProgress(const ARelPath: string; ADone, ATotal: Int64);
+    procedure ReportVerify(const ARelPath: string; ADone, ATotal: Int64);
     procedure DetachForm;
     procedure RequestStop;
     function StopRequested: Boolean;
@@ -200,7 +206,8 @@ type
       const AEntries: TShareEntryArray; const AErr: string; APerms: Integer;
       ACancelled, AConnLost: Boolean);
     procedure OnWorkProgress(const AFile: string; ADone, ATotal, AGrandDone,
-      AGrandTotal: Int64; AFileIndex, AFileCount: Integer; ASpeedBps: Double);
+      AGrandTotal: Int64; AFileIndex, AFileCount: Integer; ASpeedBps: Double;
+      AVerifyDone: Int64 = 0; AVerifyTotal: Int64 = 0);
     procedure ApplyEntries(AParent: TTreeNode; const AEntries: TShareEntryArray);
     procedure CollectChecked(ANode: TTreeNode; AItems: TStringList);
     procedure SetSubtreeState(ANode: TTreeNode; AState: Integer);
@@ -220,7 +227,7 @@ type
     procedure GetCheckedItems(AItems: TStringList);
     procedure ShowWorkProgress(const AFile: string; ADone, ATotal,
       AGrandDone, AGrandTotal: Int64; AFileIndex, AFileCount: Integer;
-      ASpeedBps: Double);
+      ASpeedBps: Double; AVerifyDone: Int64 = 0; AVerifyTotal: Int64 = 0);
     procedure RenameNode(ANode: TTreeNode);
     procedure DeleteNode(ANode: TTreeNode);
     procedure ReceiveNode(ANode: TTreeNode);
@@ -297,6 +304,15 @@ var
 begin
   Th := TBrowseThread(AData);
   if Th <> nil then Th.ReportProgress(ARelPath, ADone, ATotal);
+end;
+
+procedure BrowseVerifyCallback(const ARelPath: string;
+  ADone, ATotal: Int64; AData: Pointer);
+var
+  Th: TBrowseThread;
+begin
+  Th := TBrowseThread(AData);
+  if Th <> nil then Th.ReportVerify(ARelPath, ADone, ATotal);
 end;
 
 function BrowseCancelCallback(AData: Pointer): Boolean;
@@ -389,6 +405,9 @@ var
   Dt: DWORD;
 begin
   FCurFile := ARelPath;
+  // V0.17：传输进度到来即退出「校验中」显示
+  FVerifyDone := 0;
+  FVerifyTotal := 0;
   // 服务端给出的实际大小可能与此前预统计不同（如上传前大小未知），动态修正总进度分母
   if ATotal <> FTotal then
   begin
@@ -419,12 +438,14 @@ begin
     end;
   end;
 
-  // 每块都 Synchronize 会拖慢大文件传输；按 60ms 节流，完成/首个进度必刷。
-  if (FDone >= FTotal) or (NowTick - FLastSyncTick >= 60) then
+  // 每块都 Synchronize 会拖慢大文件传输；V0.17 起按 100ms 节流（降低 UI 线程/GDI 重绘占用），
+  // 完成/首个进度必刷。
+  if (FDone >= FTotal) or (NowTick - FLastSyncTick >= 100) then
   begin
     FLastSyncTick := NowTick;
     SetShareProgress(FCurFile, FGrandDone, FGrandTotal, True);
-    if (NowTick - FLogTick >= 250) or (FDone >= FTotal) then
+    { V0.17：实时进度日志降频为最多 1 秒一条（原 250ms，与 SHAREC 的 RETRP 双写导致日志暴涨） }
+    if (NowTick - FLogTick >= 2000) or (FDone >= FTotal) then
     begin
       FLogTick := NowTick;
       LogSimple('SHAREP', '传输中',
@@ -441,12 +462,29 @@ begin
   end;
 end;
 
+procedure TBrowseThread.ReportVerify(const ARelPath: string;
+  ADone, ATotal: Int64);
+var
+  NowTick: DWORD;
+begin
+  FCurFile := ARelPath;
+  FVerifyDone := ADone;
+  FVerifyTotal := ATotal;
+  NowTick := GetTickCount;
+  if (NowTick - FLastVerifySyncTick >= 150) or (ADone >= ATotal) then
+  begin
+    FLastVerifySyncTick := NowTick;
+    if FForm <> nil then
+      Synchronize(SyncProgress);
+  end;
+end;
+
 procedure TBrowseThread.SyncProgress;
 begin
   if FForm = nil then Exit;
   try
     FForm.OnWorkProgress(FCurFile, FDone, FTotal, FGrandDone, FGrandTotal,
-      FCurIndex, FFileCount, FSpeedBps);
+      FCurIndex, FFileCount, FSpeedBps, FVerifyDone, FVerifyTotal);
   except
     on E: Exception do
       LogSimple('SHAREC', '界面进度异常', E.ClassName + ': ' + E.Message, llError);
@@ -501,6 +539,7 @@ begin
     try
       Client.Connect;
       Client.SetCancelHandler(@BrowseCancelCallback, Self);
+      Client.SetVerifyHandler(@BrowseVerifyCallback, Self);
       FPerms := Client.Perms;
       FRootName := Client.RootName;
       case FWork of
@@ -556,6 +595,8 @@ begin
                 FTotal := FFiles[I].Size;
                 FGrandDone := FBaseDone;
                 FLastSyncTick := 0;
+                FVerifyDone := 0;
+                FVerifyTotal := 0;
                 Synchronize(SyncProgress);
                 try
                   Client.Download(FFiles[I].Rel, FSaveDir, BrowseProgressCallback, Self);
@@ -595,8 +636,12 @@ begin
             FSpeedBytes := 0;
             FSpeedBps := 0;
             FLastSyncTick := 0;
+            FVerifyDone := 0;
+            FVerifyTotal := 0;
             Synchronize(SyncProgress);
             Client.Upload(FPath, FLocalFile, BrowseProgressCallback, Self);
+            FVerifyDone := 0;
+            FVerifyTotal := 0;
             Synchronize(SyncProgress);
           end;
         bwMkdir:
@@ -1012,11 +1057,28 @@ end;
 
 procedure TFrameShareBrowse.OnWorkProgress(const AFile: string; ADone, ATotal,
   AGrandDone, AGrandTotal: Int64; AFileIndex, AFileCount: Integer;
-  ASpeedBps: Double);
+  ASpeedBps: Double; AVerifyDone, AVerifyTotal: Int64);
 var
   Pct, FilePct: Double;
   Prefix, LimitTxt: string;
+  VPct: Integer;
 begin
+  // V0.17：大文件本地 SHA-256 校验阶段：状态栏实时显示校验百分比（不再一直显示传输中/假死）
+  if AVerifyTotal > 0 then
+  begin
+    VPct := Round(AVerifyDone * 100.0 / AVerifyTotal);
+    if VPct < 0 then VPct := 0;
+    if VPct > 100 then VPct := 100;
+    if AFileCount > 1 then
+      lblStatus.Caption := Format('正在校验 (%d/%d): %s   SHA-256 校验中 %d%%（%s / %s）   总进度 %s / %s',
+        [AFileIndex + 1, AFileCount, AFile, VPct, FormatBytes(AVerifyDone),
+         FormatBytes(AVerifyTotal), FormatBytes(AGrandDone), FormatBytes(AGrandTotal)])
+    else
+      lblStatus.Caption := Format('正在校验: %s   SHA-256 校验中 %d%%（%s / %s）   总进度 %s / %s',
+        [AFile, VPct, FormatBytes(AVerifyDone), FormatBytes(AVerifyTotal),
+         FormatBytes(AGrandDone), FormatBytes(AGrandTotal)]);
+    Exit;
+  end;
   if ATotal > 0 then
     FilePct := ADone * 100.0 / ATotal
   else
@@ -1268,10 +1330,10 @@ end;
 
 procedure TFrameShareBrowse.ShowWorkProgress(const AFile: string; ADone, ATotal,
   AGrandDone, AGrandTotal: Int64; AFileIndex, AFileCount: Integer;
-  ASpeedBps: Double);
+  ASpeedBps: Double; AVerifyDone, AVerifyTotal: Int64);
 begin
   OnWorkProgress(AFile, ADone, ATotal, AGrandDone, AGrandTotal,
-    AFileIndex, AFileCount, ASpeedBps);
+    AFileIndex, AFileCount, ASpeedBps, AVerifyDone, AVerifyTotal);
 end;
 
 procedure TFrameShareBrowse.btnDownloadClick(Sender: TObject);

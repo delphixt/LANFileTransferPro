@@ -82,6 +82,9 @@ function HashSha256HexFile(const AFileName: string): string;
 { V0.4：分块读文件并计算 SHA-256，按时间节流回调进度（用于大文件终验不"卡死"） }
 function HashSha256HexFileProgress(const AFileName: string; ATotalSize: Int64;
   AProgress: THashProgressProc): string;
+{ V0.17：显式传入回调上下文，避免多线程共用全局 GHashProgressData 产生串扰 }
+function HashSha256HexFileProgressData(const AFileName: string; ATotalSize: Int64;
+  AProgress: THashProgressProc; AData: Pointer): string;
 function Crc32Hex(const AData: TBytes): string;
 
 { ---- 杂项 ---- }
@@ -347,8 +350,8 @@ begin
   Result := Sha256HexOfFile(AFileName);
 end;
 
-function HashSha256HexFileProgress(const AFileName: string; ATotalSize: Int64;
-  AProgress: THashProgressProc): string;
+function HashSha256HexFileProgressData(const AFileName: string; ATotalSize: Int64;
+  AProgress: THashProgressProc; AData: Pointer): string;
 const
   BUF_SIZE = 4 * 1024 * 1024;   // 4 MB 一块，兼顾内存与进度粒度
   REPORT_MS = 700;              // 最多约 0.7 秒回调一次，避免日志/网络刷屏
@@ -370,7 +373,7 @@ begin
       SetLength(Buf, BUF_SIZE);
       Done := 0;
       LastTick := GetTickCount;
-      if Assigned(AProgress) then AProgress(0, GHashProgressData);
+      if Assigned(AProgress) then AProgress(0, AData);
       while FS.Position < FS.Size do
       begin
         N := FS.Read(Buf[0], BUF_SIZE);
@@ -381,7 +384,7 @@ begin
            ((GetTickCount - LastTick >= REPORT_MS) or (Done >= ATotalSize)) then
         begin
           LastTick := GetTickCount;
-          AProgress(Done, GHashProgressData);
+          AProgress(Done, AData);
         end;
       end;
       Result := H.HashAsString;
@@ -391,6 +394,13 @@ begin
   finally
     FS.Free;
   end;
+end;
+
+function HashSha256HexFileProgress(const AFileName: string; ATotalSize: Int64;
+  AProgress: THashProgressProc): string;
+begin
+  Result := HashSha256HexFileProgressData(AFileName, ATotalSize, AProgress,
+    GHashProgressData);
 end;
 
 function Crc32Hex(const AData: TBytes): string;

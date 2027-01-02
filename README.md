@@ -1,8 +1,8 @@
-﻿# 网驿 · 局域网高速加密传输工具 V0.16（Delphi 7 版 LANFileTransferPro）
+﻿# 网驿 · 局域网高速加密传输工具 V0.17（Delphi 7 版 LANFileTransferPro）
 
 一个**单文件、零运行时依赖**的局域网文件/文件夹传输工具：TCP 直连、AES-256-GCM 加密、断点续传、SHA-256 终验、完整保留目录结构；内置网页端与 FTP 式共享会话，支持多共享目录、重命名与递归删除。
 
-- 版本：**V0.16**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
+- 版本：**V0.17**（Delphi 7 + Indy 10.6.3 + W11Components + StControls + CnPack）
 - 平台：Windows 7 及以上（32 位，RTL/VCL 与第三方组件全部静态链接进单个 EXE）
 - 仓库：仅包含源码与运行/编译必需的说明文档；不含配置、日志、构建产物与本机资料
 
@@ -53,7 +53,7 @@
 ```
 
 3. 输出为工程目录下的 `LanFileTransfer.exe`，单文件静态链接，不依赖外部 BPL/DLL。
-4. 源码与 DFM 为 GBK/CRLF；`LanFileTransfer.res` 由 `LanFileTransfer.rc` 经 `brcc32` 生成（含 BMP 格式多尺寸图标 + V0.16 VERSIONINFO，无 STRINGTABLE，避免 `Duplicate resource(s)` / `Internal error: LA30`）：
+4. 源码与 DFM 为 GBK/CRLF；`LanFileTransfer.res` 由 `LanFileTransfer.rc` 经 `brcc32` 生成（含 BMP 格式多尺寸图标 + V0.17 VERSIONINFO，无 STRINGTABLE，避免 `Duplicate resource(s)` / `Internal error: LA30`）：
    ```bat
    <Delphi7>\Bin\brcc32.exe -c936 -l0804 -fo LanFileTransfer.res LanFileTransfer.rc
    ```
@@ -71,6 +71,19 @@
 ---
 
 ## 版本要点
+
+- **V0.17**（编译修复 / 设置持久化 / 默认关闭 / 页签残留 / 大文件校验反馈 / 日志瘦身 / 稳定性总排查）：
+  - **Delphi 7 编译报错修复**：`TMainForm.tvSettingsChange` 参数改为 `(Sender: TObject; Node: TTreeNode)`，与 `tvSettings.OnChange` 一致；`dcc32 -B` 全量 0 Error。
+  - **设置重启不保存**：`FormDestroy` 先 `SaveFromControls` 再 `SaveSettings`；补齐保存目录/接收服务/网页端/上次目标主机与端口的读写；两个服务复选框勾选即落盘；重启恢复退出前状态（含不点保存直接关窗）。
+  - **接收服务与网页端默认关闭**：`Web.EnableWeb`、`Recv.Enabled` 缺省改为 `False`；启动按配置决定是否开服务；复选框由配置同步。实测全新目录首次启动状态栏“接收服务：关闭 网页端：关闭 共享：关闭”。
+  - **页签切换残留根治**：删除 `LVS_EX_DOUBLEBUFFER`/`TVS_EX_DOUBLEBUFFER` 双缓冲设置及 helper（与主题化 `TPageControl` 的 `PaintPageAtOnce` 冲突是残留根因）；10 页循环切换截屏验证无残留。
+  - **接收端说明文字裁切**：`MeasureWrappedHeight` 动态计算 `lblDupHint` 高度并联动 `pnlRecvTop`，完整显示。
+  - **大文件校验实时反馈**：哈希引擎改用 Windows CNG BCrypt（约 5 倍提速，不可用回退 CnSHA2）；常规/共享/远端共享四端接入校验进度：状态栏与树节点显示“校验中 xx%（a / b）”、日志按 5%/10% 步进写 `VERIFY/校验中`、共享新增 `HASHP` 进度帧（`prog=true`，服务端 ≥64MB 每 500ms 推送）；同时修掉 `istVerifying` 被 `istSending` 覆盖与共享下载重复整文件哈希。
+  - **日志瘦身方案**：分级节流（`RETRP/STORP` 1s、`SHAREP` 2s、`HASHP` 500ms、`Synchronize` 100ms、共享 `VERIFY` ≥900ms、接收端校验日志 5%、续传哈希 10%）；容量硬上限（内存环 400 条；CSV 8MB×4 片/日，超出仅保留内存环）。
+  - **共享临时文件隔离**：`LIST` 与路径解析过滤上传临时文件 `*.~sharetmp.*`，避免半截上传内容被列出/下载。
+  - **评审与排查记录**：本轮性能/安全隐患逐项列表、常规/共享失败原因逐字清单、稳定性影响矩阵、旧要求复核表见 `docs/开发文档.md` / `docs/修复记录.md` 的「V0.17 专项」章节。
+  - **风格说明**：DFM 中的 `#27983#35272…` 是 Delphi 7 文本 DFM 对中文的标准转义，界面运行时显示正常中文，不是乱码或输出错误。
+  - **版本号**：0.16→0.17，`uModels.APP_VERSION = 'V0.17'`、DPR/源码头注释、资源 VERSIONINFO、关于/标题/README 全部同步。
 
 - **V0.16**（可用性恢复 / 安全 / 资源编译专项）：
   - **未启用加密仍报“密码校验失败”**：`uSender.DoHandshake` 仅在启用加密且密码非空时才发送 `pwdhash`；`uReceiver` 仅在加密传输且带 `pwdhash` 时才比较；明文传输不再比较口令。

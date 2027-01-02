@@ -26,14 +26,22 @@ type
   TBoolDynArray = array of Boolean;
   TObjDynArray = array of TObject;
 
-  { Incremental SHA-256 backed by CnPack CnSHA2 }
+  { V0.17：增量 SHA-256 优先使用 Windows CNG BCrypt（C 实现 + 系统加速），
+    bcrypt.dll 不可用（如极老系统）时自动回退 CnPack CnSHA2 纯 Pascal 实现。
+    旧实现纯 Pascal 实测仅约 40MB/s，2GB 文件校验约 50 秒；CNG 后可提升数倍。 }
   TSha256Hash = class
   private
     FCtx: TCnSHA256Context;
     FFinalized: Boolean;
     FHex: string;
+    FUseBCrypt: Boolean;
+    FHash: THandle;
+    FObjBase: Pointer;
+    FObjBuf: Pointer;
+    FObjLen: ULONG;
   public
     constructor Create;
+    destructor Destroy; override;
     procedure Update(const AData: TBytes; ACount: Integer = -1);
     function HashAsString: string;
   end;
@@ -361,11 +369,144 @@ end;
 
 { TSha256Hash }
 
+type
+  TBCryptOpenAlgorithmProvider = function(var phAlgorithm: THandle;
+    pszAlgId: PWideChar; pszImplementation: PWideChar; dwFlags: ULONG): LongInt; stdcall;
+  TBCryptCreateHash = function(hAlgorithm: THandle; var phHash: THandle;
+    pbHashObject: PByte; cbHashObject: ULONG; pbSecret: PByte; cbSecret: ULONG;
+    dwFlags: ULONG): LongInt; stdcall;
+  TBCryptHashData = function(hHash: THandle; pbInput: PByte; cbInput: ULONG;
+    dwFlags: ULONG): LongInt; stdcall;
+  TBCryptFinishHash = function(hHash: THandle; pbOutput: PByte; cbOutput: ULONG;
+    dwFlags: ULONG): LongInt; stdcall;
+  TBCryptDestroyHash = function(hHash: THandle): LongInt; stdcall;
+  TBCryptCloseAlgorithmProvider = function(hAlgorithm: THandle;
+    dwFlags: ULONG): LongInt; stdcall;
+  TBCryptGetProperty = function(hObject: THandle; pszProperty: PWideChar;
+    pbOutput: PByte; cbOutput: ULONG; var pcbResult: ULONG; dwFlags: ULONG): LongInt; stdcall;
+
+var
+  GBCryptInitLock: TRTLCriticalSection;
+  GBCryptState: Integer = 0;   // 0=未探测 1=可用 2=不可用
+  GBCryptAlg: THandle = 0;
+  GBCryptAlgObjLen: ULONG = 0;
+  GBCryptOpenAlg: TBCryptOpenAlgorithmProvider = nil;
+  GBCryptCreateHashFn: TBCryptCreateHash = nil;
+  GBCryptHashDataFn: TBCryptHashData = nil;
+  GBCryptFinishHashFn: TBCryptFinishHash = nil;
+  GBCryptDestroyHashFn: TBCryptDestroyHash = nil;
+  GBCryptCloseAlg: TBCryptCloseAlgorithmProvider = nil;
+  GBCryptGetProp: TBCryptGetProperty = nil;
+
+function EnsureBCrypt: Boolean;
+var
+  Lib: THandle;
+  ObjLen: ULONG;
+  Tmp: ULONG;
+  AlgId, ObjProp: WideString;
+begin
+  if GBCryptState = 1 then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if GBCryptState = 2 then
+  begin
+    Result := False;
+    Exit;
+  end;
+  Result := False;
+  EnterCriticalSection(GBCryptInitLock);
+  try
+    if GBCryptState = 0 then
+    begin
+      Lib := LoadLibrary('bcrypt.dll');
+      if Lib <> 0 then
+      begin
+        @GBCryptOpenAlg := GetProcAddress(Lib, 'BCryptOpenAlgorithmProvider');
+        @GBCryptCreateHashFn := GetProcAddress(Lib, 'BCryptCreateHash');
+        @GBCryptHashDataFn := GetProcAddress(Lib, 'BCryptHashData');
+        @GBCryptFinishHashFn := GetProcAddress(Lib, 'BCryptFinishHash');
+        @GBCryptDestroyHashFn := GetProcAddress(Lib, 'BCryptDestroyHash');
+        @GBCryptCloseAlg := GetProcAddress(Lib, 'BCryptCloseAlgorithmProvider');
+        @GBCryptGetProp := GetProcAddress(Lib, 'BCryptGetProperty');
+        if Assigned(GBCryptOpenAlg) and Assigned(GBCryptCreateHashFn) and
+           Assigned(GBCryptHashDataFn) and Assigned(GBCryptFinishHashFn) and
+           Assigned(GBCryptDestroyHashFn) and Assigned(GBCryptCloseAlg) and
+           Assigned(GBCryptGetProp) then
+        begin
+          AlgId := 'SHA256';
+          ObjProp := 'ObjectLength';
+          if GBCryptOpenAlg(GBCryptAlg, PWideChar(AlgId), nil, 0) = 0 then
+          begin
+            ObjLen := 0;
+            Tmp := 0;
+            if (GBCryptGetProp(GBCryptAlg, PWideChar(ObjProp), PByte(@ObjLen),
+                 SizeOf(ObjLen), Tmp, 0) = 0) and (ObjLen > 0) then
+            begin
+              GBCryptAlgObjLen := ObjLen;
+              GBCryptState := 1;
+              Result := True;
+            end
+            else
+            begin
+              GBCryptCloseAlg(GBCryptAlg, 0);
+              GBCryptAlg := 0;
+            end;
+          end;
+        end;
+      end;
+      if not Result then
+        GBCryptState := 2;
+    end
+    else
+      Result := GBCryptState = 1;
+  finally
+    LeaveCriticalSection(GBCryptInitLock);
+  end;
+end;
+
 constructor TSha256Hash.Create;
 begin
   inherited Create;
   FFinalized := False;
-  SHA256Init(FCtx);
+  FUseBCrypt := False;
+  FHash := 0;
+  FObjBase := nil;
+  FObjBuf := nil;
+  FObjLen := 0;
+  if EnsureBCrypt then
+  begin
+    FObjLen := GBCryptAlgObjLen;
+    // CNG 哈希对象缓冲区按 64 字节对齐分配
+    GetMem(FObjBase, FObjLen + 64);
+    FObjBuf := Pointer((Integer(FObjBase) + 63) and not 63);
+    if GBCryptCreateHashFn(GBCryptAlg, FHash, PByte(FObjBuf), FObjLen,
+         nil, 0, 0) = 0 then
+      FUseBCrypt := True
+    else
+    begin
+      FreeMem(FObjBase);
+      FObjBase := nil;
+      FObjBuf := nil;
+      FHash := 0;
+      FObjLen := 0;
+    end;
+  end;
+  if not FUseBCrypt then
+    SHA256Init(FCtx);
+end;
+
+destructor TSha256Hash.Destroy;
+begin
+  if FUseBCrypt and (FHash <> 0) and Assigned(GBCryptDestroyHashFn) then
+    GBCryptDestroyHashFn(FHash);
+  FHash := 0;
+  if FObjBase <> nil then
+    FreeMem(FObjBase);
+  FObjBase := nil;
+  FObjBuf := nil;
+  inherited Destroy;
 end;
 
 procedure TSha256Hash.Update(const AData: TBytes; ACount: Integer);
@@ -375,6 +516,17 @@ begin
   if FFinalized then Exit;
   if ACount < 0 then ACount := Length(AData);
   if ACount > Length(AData) then ACount := Length(AData);
+  if ACount <= 0 then Exit;
+  if FUseBCrypt then
+  begin
+    if GBCryptHashDataFn(FHash, PByte(@AData[0]), ULONG(ACount), 0) <> 0 then
+    begin
+      // 异常时 fail-closed：返回空摘要，绝不返回错误摘要冒充满分校验通过
+      FHex := '';
+      FFinalized := True;
+    end;
+    Exit;
+  end;
   Ofst := 0;
   while Ofst < ACount do
   begin
@@ -392,10 +544,21 @@ var
 begin
   if not FFinalized then
   begin
-    SHA256Final(FCtx, Digest);
-    SetLength(B, SizeOf(Digest));
-    Move(Digest, B[0], SizeOf(Digest));
-    FHex := BytesToHexLower(B);
+    if FUseBCrypt then
+    begin
+      SetLength(B, 32);
+      if GBCryptFinishHashFn(FHash, PByte(@B[0]), 32, 0) = 0 then
+        FHex := BytesToHexLower(B)
+      else
+        FHex := '';
+    end
+    else
+    begin
+      SHA256Final(FCtx, Digest);
+      SetLength(B, SizeOf(Digest));
+      Move(Digest, B[0], SizeOf(Digest));
+      FHex := BytesToHexLower(B);
+    end;
     FFinalized := True;
   end;
   Result := FHex;
@@ -1566,4 +1729,13 @@ begin
     Result := AErr;
 end;
 
+initialization
+  InitializeCriticalSection(GBCryptInitLock);
+finalization
+  if (GBCryptState = 1) and (GBCryptAlg <> 0) and Assigned(GBCryptCloseAlg) then
+  begin
+    GBCryptCloseAlg(GBCryptAlg, 0);
+    GBCryptAlg := 0;
+  end;
+  DeleteCriticalSection(GBCryptInitLock);
 end.

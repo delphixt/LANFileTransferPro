@@ -7,6 +7,7 @@ unit uSender;
     V0.16：每个文件的 nonce 基址改为会话内单调递增序号（由 FFileSeq 生成，随 META 下发），
     取代 4 字节随机数——随机 4 字节在同一会话密钥下约 2^16 个文件即有较高碰撞概率，
     一旦 nonce 复用于不同明文会破坏 AES-GCM 机密性与认证性。
+  V0.17：断点续传本地已有前缀哈希按每 10% 写 VERIFY 本地校验日志，不再静默。
 }
 
 interface
@@ -367,6 +368,7 @@ var
   Hasher: TSha256Hash;
   HashDone: Int64;
   LastDataLogTick, NowTick: Cardinal;
+  HashPct, LastHashLogPct: Integer;
 begin
   Result := False;
   Key := nil;
@@ -531,6 +533,7 @@ begin
           Format('续传偏移=%d，正在校验已有数据', [Offset]));
         FS.Seek(0, soBeginning);
         HashDone := 0;
+        LastHashLogPct := -1;
         while HashDone < Offset do
         begin
           if Aborted then
@@ -543,12 +546,22 @@ begin
             raise EProtocolError.Create('续传前缀读取失败');
           Hasher.Update(Buf, ThisChunk);
           Inc(HashDone, ThisChunk);
+          HashPct := Integer(HashDone * 100 div MaxI64(1, Offset));
           GSendLock.Enter;
           try
             It.VerifyDone := HashDone;
-            It.VerifyPct := Integer(HashDone * 100 div MaxI64(1, Offset));
+            It.VerifyPct := HashPct;
           finally
             GSendLock.Leave;
+          end;
+          // V0.17：续传本地校验期间每 10% 或完成时写一条日志，大文件校验不再“静默”
+          if (LastHashLogPct < 0) or (HashPct >= LastHashLogPct + 10) or
+             (HashDone >= Offset) then
+          begin
+            LastHashLogPct := HashPct;
+            ItemLog(It, 'VERIFY', '本地校验', Format('%d%%', [HashPct]), PartServerPath,
+              Format('续传偏移=%d，正在校验已有数据：%s / %s（%d%%）',
+                [Offset, FormatBytes(HashDone), FormatBytes(Offset), HashPct]));
           end;
         end;
         GSendLock.Enter;

@@ -154,7 +154,7 @@ end;
 procedure SendVerifyProgress(const IO: TD7IO; Sess: TRecvSession;
   const AId: string; ADone, ATotal: Int64);
 var
-  VPct: Integer;
+  VPct, OldPct: Integer;
   Hdr: TJSONObject;
 begin
   if ATotal > 0 then
@@ -165,11 +165,28 @@ begin
   if VPct > 100 then VPct := 100;
   GRecvLock.Enter;
   try
+    OldPct := Sess.LastVerifyLogPct;
     Sess.VerifyDone := ADone;
     Sess.VerifyPct := VPct;
     Sess.LastUpdate := Now;
   finally
     GRecvLock.Leave;
+  end;
+  // V0.17：接收端自身日志也反馈校验实况（大文件按 5% 步进或完成时一条，避免刷屏）。
+  // 注意：比较对象是“上次写日志的百分比”，不是每次回调都会刷新的 Sess.VerifyPct。
+  if (ATotal >= 64 * 1024 * 1024) and
+     ((OldPct < 0) or (VPct >= OldPct + 5) or ((VPct = 100) and (OldPct < 100))) then
+  begin
+    GRecvLock.Enter;
+    try
+      Sess.LastVerifyLogPct := VPct;
+    finally
+      GRecvLock.Leave;
+    end;
+    SessionLog(Sess, 'DONE', '校验中', Sess.CurrentFile, ATotal, '',
+      Sess.Encrypted, Format('%d.0%%', [VPct]), '', '', '',
+      Format('接收端正在计算 SHA-256：已校验 %s / %s（%d%%）',
+        [FormatBytes(ADone), FormatBytes(ATotal), VPct]), llInfo);
   end;
   // 老版本发送端不认识 VERIFY 帧；没有 task 字段时不发，保持兼容。
   if not Sess.SupportsVerify then Exit;
@@ -792,7 +809,11 @@ begin
                 ThrottleBytes := 0;
               end;
             end;
-            RecvEntrySetState(Sess.SessionId, RelPath, istSending, Sess.DoneBytes);
+            // V0.17：数据收满后保持「校验中」节点状态，不能被 istSending 覆盖回「接收中」
+            if Sess.Verifying then
+              RecvEntrySetState(Sess.SessionId, RelPath, istVerifying, TotalSize)
+            else
+              RecvEntrySetState(Sess.SessionId, RelPath, istSending, Sess.DoneBytes);
 
             Pct := Sess.DoneBytes * 100.0 / MaxI64(1, Sess.TotalBytes);
             NowTick := GetTickCount;
@@ -826,6 +847,7 @@ begin
         Sess.Verifying := True;
         Sess.VerifyDone := 0;
         Sess.VerifyPct := 0;
+        Sess.LastVerifyLogPct := -1;
         Sess.LastUpdate := Now;
         RecvEntrySetState(Sess.SessionId, RelPath, istVerifying, TotalSize);
         SessionLog(Sess, 'DONE', '校验中', RelPath, TotalSize, Sha256Meta,
@@ -869,7 +891,18 @@ begin
             // 同名同内容：已存在文件与本次终验摘要一致 → 丢弃重复数据，保留原文件
             try
               if TFile.GetSize(DupOrigFile) = TotalSize then
-                KeepOrig := SameText(HashSha256HexFile(DupOrigFile), FinalSha);
+              begin
+                // V0.17：重名同内容比对已有大文件时也走带进度哈希并写日志/发 VERIFY 帧
+                Sess.VerifyDone := 0;
+                Sess.VerifyPct := 0;
+                Sess.LastVerifyLogPct := -1;
+                SessionLog(Sess, 'DONE', '校验中', RelPath, TotalSize, FinalSha,
+                  Encrypted, '0.0%', DupOrigFile, DoneSrc, DoneSpeed,
+                  '重名同内容：正在校验已存在的同名文件（带实时进度）');
+                KeepOrig := SameText(
+                  HashSha256HexFileProgress(DupOrigFile, TotalSize, VerifyProc),
+                  FinalSha);
+              end;
             except
               KeepOrig := False;
             end;
